@@ -104,7 +104,7 @@
                 if cols > 0 {
                     sys.cols = cols
                     sys.rows = _peek_n(_wbuf, 2)
-                    breaks
+                    break
                 }
             }
         }
