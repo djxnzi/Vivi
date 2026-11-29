@@ -212,9 +212,10 @@ static Value builtin_pipe(ObjFn *fn, Value *args) {
     ObjArray *arr = (ObjArray*)arena_alloc(sizeof(ObjArray));
     arr->obj.type = ValueType::Array;
     arr->obj.refcount = 0;
-    arr->count = arr->capacity = 2;
-    arr->keys  = (Value*)arena_alloc(sizeof(Value) * 2);
-    arr->items = (Value*)arena_alloc(sizeof(Value) * 2);
+    arr->keys = arr->items = {};
+    arr->count = arr->capacity = arr->keyed = 0;
+    array_needs_capacity(arr, 2);
+    arr->count = 2;
     arr->keys[0] = make_null();
     arr->keys[1] = make_null();
     arr->items[0] = make_int(fds[0]);
@@ -369,6 +370,7 @@ static Value builtin_trunc(ObjFn *fn, Value *args) {
     if (length < 0 || length > array->count) return builtin_error(fn);
     if (array->obj.refcount) {
         for (int i = (int)length; i < array->count; i++) {
+            if (array->keys[i].type != ValueType::Null) array->keyed--;
             value_drop(array->keys[i]); value_drop(array->items[i]);
         }
     }

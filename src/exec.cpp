@@ -400,9 +400,10 @@ static AstNode* exec_stmt(AstNode *node) {
                 ObjArray *a = (ObjArray*)arena_alloc(sizeof(ObjArray));
                 a->obj.type = ValueType::Array;
                 a->obj.refcount = 0;
-                a->keys  = n ? (Value*)arena_alloc(sizeof(Value) * n) : nullptr;
-                a->items = n ? (Value*)arena_alloc(sizeof(Value) * n) : nullptr;
-                a->count = a->capacity = n;
+                a->keys = a->items = {};
+                a->count = a->capacity = a->keyed = 0;
+                array_needs_capacity(a, n);
+                a->count = n;
                 for (int i = 0; i < n; i++) {
                     a->keys[i]  = make_null();
                     a->items[i] = value_copy(v, false);
@@ -1024,9 +1025,10 @@ void run_program(AstNode *program, int argc, const char **argv, const char *sour
         ObjArray *argv_arr = (ObjArray*)arena_alloc(sizeof(ObjArray));
         argv_arr->obj.type = ValueType::Array;
         argv_arr->obj.refcount = 0;
-        argv_arr->count = argv_arr->capacity = argc;
-        argv_arr->keys  = (Value*)arena_alloc(sizeof(Value) * argc);
-        argv_arr->items = (Value*)arena_alloc(sizeof(Value) * argc);
+        argv_arr->keys = argv_arr->items = {};
+        argv_arr->count = argv_arr->capacity = argv_arr->keyed = 0;
+        array_needs_capacity(argv_arr, argc);
+        argv_arr->count = argc;
 
         for (int i = 0; i < argc; i++) {
             const char *arg = argv[i];

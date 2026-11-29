@@ -183,11 +183,18 @@ struct StructField {
     Value value;
 };
 
+static const int VALUE_CHUNK_SLOTS = 2048;
+
+struct ValueChunks {
+    Value **chunk;
+    Value &operator[](long i) const { return chunk[i / VALUE_CHUNK_SLOTS][i % VALUE_CHUNK_SLOTS]; }
+};
+
 struct ObjArray {
     Obj obj;
-    Value *keys;
-    Value *items;
-    int count, capacity;
+    ValueChunks keys;
+    ValueChunks items;
+    int count, capacity, keyed;
 };
 
 struct ObjStruct {

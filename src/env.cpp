@@ -68,8 +68,12 @@ static Value value_copy(Value v, bool own) {
             ObjArray *src = (ObjArray*)v.as.obj;
             ObjArray *dst = (ObjArray*)alloc(sizeof(ObjArray));
             *dst = *src;
-            dst->items = (Value*)alloc(sizeof(Value) * src->capacity);
-            dst->keys  = (Value*)alloc(sizeof(Value) * src->capacity);
+            dst->obj.refcount = own;
+            dst->obj.born = epoch;
+            dst->keys = dst->items = {};
+            dst->count = dst->capacity = 0;
+            array_needs_capacity(dst, src->count);
+            dst->count = src->count;
             for (int i = 0; i < src->count; i++) {
                 dst->keys[i] = value_copy(src->keys[i], own);
                 dst->items[i] = value_copy(src->items[i], own);
@@ -133,8 +137,12 @@ static void value_drop(Value v) {
     } else if (v.type == ValueType::Array) {
         ObjArray *a = (ObjArray*)v.as.obj;
         for (int i = 0; i < a->count; i++) { value_drop(a->keys[i]); value_drop(a->items[i]); }
-        pending_push(a->keys, sizeof(Value) * a->capacity, born);
-        pending_push(a->items, sizeof(Value) * a->capacity, born);
+        int chunks = (a->capacity + VALUE_CHUNK_SLOTS - 1) / VALUE_CHUNK_SLOTS;
+        int slots = a->capacity < VALUE_CHUNK_SLOTS ? a->capacity : VALUE_CHUNK_SLOTS;
+        for (ValueChunks c : { a->keys, a->items }) {
+            for (int i = 0; i < chunks; i++) pending_push(c.chunk[i], sizeof(Value) * slots, born);
+            if (chunks) pending_push(c.chunk, sizeof(Value*) * chunks, born);
+        }
     } else if (v.type == ValueType::Struct) {
         ObjStruct *s = (ObjStruct*)v.as.obj;
         for (int i = 0; i < s->count; i++) value_drop(s->fields[i].value);

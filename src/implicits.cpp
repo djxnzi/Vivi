@@ -37,9 +37,10 @@ static bool implicit_args(Value *self, bool variadic, Value *tail, int count, Va
     ObjArray *a = (ObjArray*)arena_alloc(sizeof(ObjArray));
     a->obj.type = ValueType::Array;
     a->obj.refcount = 0;
-    a->count = a->capacity = 2;
-    a->keys  = (Value*)arena_alloc(sizeof(Value) * 2);
-    a->items = (Value*)arena_alloc(sizeof(Value) * 2);
+    a->keys = a->items = {};
+    a->count = a->capacity = a->keyed = 0;
+    array_needs_capacity(a, 2);
+    a->count = 2;
     a->keys[0] = a->keys[1] = make_null();
     a->items[0] = argc;
     a->items[1] = argv;
@@ -59,9 +60,10 @@ static bool implicit_argv(Value *, bool variadic, Value *tail, int count, Value 
     ObjArray *a = (ObjArray*)arena_alloc(sizeof(ObjArray));
     a->obj.type = ValueType::Array;
     a->obj.refcount = 0;
-    a->count = a->capacity = count;
-    a->keys  = (Value*)arena_alloc(sizeof(Value) * count);
-    a->items = (Value*)arena_alloc(sizeof(Value) * count);
+    a->keys = a->items = {};
+    a->count = a->capacity = a->keyed = 0;
+    array_needs_capacity(a, count);
+    a->count = count;
     for (int j = 0; j < count; j++) {
         a->keys[j]  = make_null();
         a->items[j] = tail[j];

@@ -60,6 +60,7 @@ static Value* resolve_place(AstNode *node, bool create, bool *fresh) {
                 if (pos < 0 && create && d == node->index_count - 1) {
                     array_needs_capacity(a, a->count + 1);
                     a->keys[a->count] = value_copy(idx, a->obj.refcount);
+                    a->keyed++;
                     a->items[a->count] = make_null();
                     pos = a->count++;
                     if (fresh) *fresh = true;
@@ -489,12 +490,14 @@ static Value eval_expr(AstNode *node) {
             a->obj.type = ValueType::Array;
             a->obj.refcount = 0;
             int n = node->count;
-            a->keys  = n ? (Value*)arena_alloc(sizeof(Value) * n) : nullptr;
-            a->items = n ? (Value*)arena_alloc(sizeof(Value) * n) : nullptr;
-            a->count = a->capacity = n;
+            a->keys = a->items = {};
+            a->count = a->capacity = a->keyed = 0;
+            array_needs_capacity(a, n);
+            a->count = n;
             for (int i = 0; i < n; i++) {
                 AstNode *elem = node->items[i];
                 if (elem->type == ARRAY_ENTRY) {
+                    if (a->keys[i].type != ValueType::Null) a->keyed++;
                     a->keys[i]  = eval_expr(elem->key);
                     a->items[i] = eval_expr(elem->value);
                 } else {
@@ -838,7 +841,8 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
     }
 
     result = value_copy(result);
-    if (out_self && self) {
+    bool self_rebound = out_self && self && out_self->as.obj != self->as.obj;
+    if (self_rebound) {
         *out_self = value_copy(*out_self);
     }
     if (call_env->refcount > 1) {
@@ -850,7 +854,7 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
     env_release(call_env);
     scope_reset(&scope);
     value_drop(result);
-    if (out_self && self) {
+    if (self_rebound) {
         value_drop(*out_self);
     }
 
@@ -862,7 +866,11 @@ static Value call_method(ObjFn *fn, AstNode *receiver_expr, Value obj, Value *ar
     Value result = call_function(fn, arg_values, arg_count, &obj, line, col, &out_self);
     if (receiver_expr->type == IDENT) {
         EnvEntry *e = env_find(global_env, receiver_expr->name, receiver_expr->len);
-        if (e && !e->is_const) env_assign(global_env, receiver_expr->name, receiver_expr->len, out_self);
+        Value cur;
+        bool held = e && env_get(global_env, receiver_expr->name, receiver_expr->len, &cur) && cur.as.obj == out_self.as.obj;
+        if (e && !e->is_const && !held) {
+            env_assign(global_env, receiver_expr->name, receiver_expr->len, out_self);
+        }
     }
     return result;
 }

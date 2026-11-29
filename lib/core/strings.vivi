@@ -68,13 +68,6 @@ bool contains := (string str, string substr) {
 }
 
 string substring := (string str, i32 start := null, i32 end := null) {
-
-    arr := []
-
-    for (i := 0; i < str.len; i++) {
-        arr.push(str.char_at(i));
-    }
-
     start   = (start == null || start < 0) ? 0 : start
     end     = (end == null || end > str.len) ? str.len : end
     start   = start < str.len ? start : str.len

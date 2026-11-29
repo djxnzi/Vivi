@@ -414,26 +414,35 @@ static Value eval_concat(Value l, Value r) {
 
 static void array_needs_capacity(ObjArray *a, int needed) {
     if (needed <= a->capacity) return;
-    int new_cap = a->capacity < 8 ? 8 : a->capacity * 2;
+    long new_cap = a->capacity < 8 ? 8 : a->capacity * 2L;
     if (new_cap < needed) new_cap = needed;
+    if (new_cap > VALUE_CHUNK_SLOTS) new_cap = (new_cap + VALUE_CHUNK_SLOTS - 1) / VALUE_CHUNK_SLOTS * VALUE_CHUNK_SLOTS;
+
     long born = a->obj.refcount ? a->obj.born : 0;
+    int old_n = (a->capacity + VALUE_CHUNK_SLOTS - 1) / VALUE_CHUNK_SLOTS;
+    long new_n = (new_cap + VALUE_CHUNK_SLOTS - 1) / VALUE_CHUNK_SLOTS;
+    int keep = a->capacity / VALUE_CHUNK_SLOTS;    // full chunks stay where they are
+    size_t size = sizeof(Value) * (new_cap < VALUE_CHUNK_SLOTS ? new_cap : VALUE_CHUNK_SLOTS);
 
-    Value *new_items = (Value*)(born ? value_alloc(sizeof(Value) * new_cap) : arena_alloc(sizeof(Value) * new_cap));
-    Value *new_keys  = (Value*)(born ? value_alloc(sizeof(Value) * new_cap) : arena_alloc(sizeof(Value) * new_cap));
-
-    for (int i = 0; i < a->count; i++) {
-        new_items[i] = a->items[i];
-        new_keys[i] = a->keys[i];
+    for (ValueChunks *c : { &a->items, &a->keys }) {
+        Value **table = (Value**)(born ? value_alloc(sizeof(Value*) * new_n) : arena_alloc(sizeof(Value*) * new_n));
+        for (int i = 0; i < new_n; i++) {
+            table[i] = i < keep ? c->chunk[i] : (Value*)(born ? value_alloc(size) : arena_alloc(size));
+        }
+        if (!keep) {
+            for (int i = 0; i < a->count; i++) {
+                table[0][i] = c->chunk[0][i];
+            }
+        }
+        if (born && old_n) {
+            if (!keep) {
+                pending_push(c->chunk[0], sizeof(Value) * a->capacity, born);
+            }
+            pending_push(c->chunk, sizeof(Value*) * old_n, born);
+        }
+        c->chunk = table;
     }
-
-    if (born) {
-        pending_push(a->items, sizeof(Value) * a->capacity, born);
-        pending_push(a->keys, sizeof(Value) * a->capacity, born);
-    }
-
-    a->items = new_items;
-    a->keys = new_keys;
-    a->capacity = new_cap;
+    a->capacity = (int)new_cap;
 }
 
 static void* grow_array(void *arr, int count, int *capacity, size_t elem_size, int min_cap) {
@@ -449,8 +458,13 @@ static void* grow_array(void *arr, int count, int *capacity, size_t elem_size, i
 }
 
 static int array_find_index(ObjArray *a, long target) {
-    for (int i = 0; i < a->count; i++)
+    if (!a->keyed) {
+        return (target >= 0 && target < a->count) ? (int)target : -1;
+    }
+
+    for (int i = 0; i < a->count; i++) {
         if (a->keys[i].type == ValueType::Int && a->keys[i].as.i == target) return i;
+    }
     long seen = 0;
     for (int i = 0; i < a->count; i++) {
         if (a->keys[i].type == ValueType::Str || a->keys[i].type == ValueType::Rune ||
