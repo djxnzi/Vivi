@@ -51,9 +51,9 @@ dateTime := (c := i64(now()), base_offset := i64(0)) {
 }
 
 getTime := (c := i64(now()), base_offset := i64(0), zulu := true) {
-    day   := dateTime()[0]
-    month := dateTime()[1]
-    year  := dateTime()[2]
+    day   := dateTime(c, base_offset)[0]
+    month := dateTime(c, base_offset)[1]
+    year  := dateTime(c, base_offset)[2]
 
     days_to_mar1 := 0
     y := 1970
@@ -93,14 +93,9 @@ getTime := (c := i64(now()), base_offset := i64(0), zulu := true) {
     u32 seconds     := s % 60
     string meridiem := ""
 
-    if (zulu) {
-        hours = hours      < 10 ? "0" : ""
-        minutes = minutes  < 10 ? "0" : ""
-        seconds = seconds  < 10 ? "0" : ""
-    } else {
+    if (!zulu) {
         meridiem = hours < 12 ? "AM" : "PM"
-
-        hours = hours == 0  ? 12 : hours > 12   ? hours - 12 : hours
+        hours = hours == 0 ? 12 : hours > 12 ? hours - 12 : hours
     }
 
     return [hours, minutes, seconds, meridiem]
@@ -127,18 +122,18 @@ getDay := (i32 d := dateTime()[0], i32 m := dateTime()[1], i32 y := dateTime()[2
 
 getMonth := (m := dateTime()[1]) {
     switch m {
-        0: return "January"
-        1: return "February"
-        2: return "March"
-        3: return "April"
-        4: return "May"
-        5: return "June"
-        6: return "July"
-        7: return "August"
-        8: return "September"
-        9: return "October"
-        10: return "November"
-        11: return "December"
+        1: return "January"
+        2: return "February"
+        3: return "March"
+        4: return "April"
+        5: return "May"
+        6: return "June"
+        7: return "July"
+        8: return "August"
+        9: return "September"
+        10: return "October"
+        11: return "November"
+        12: return "December"
     }
 }
 

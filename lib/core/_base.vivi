@@ -1,6 +1,3 @@
-int := i32
-float := f32
-
 // Casts
 
 bool := (v, mode := "") {
@@ -42,13 +39,15 @@ rune := (v, mode := "") {
 string := (v, mode := "") {
     return _cast(v, "string", mode)
 }
+
+int := i32
+float := f32
+
 // Explicit cast
 cast := (*v, type, mode := "") {
     v* = type(v*, mode)
     return v*
 }
-
-
 
 
 

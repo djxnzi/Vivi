@@ -183,7 +183,7 @@ struct StructField {
     Value value;
 };
 
-static const int VALUE_CHUNK_SLOTS = 2048;
+static const int VALUE_CHUNK_SLOTS = 2048;    // 49152 bytes of Values, fits one arena block
 
 struct ValueChunks {
     Value **chunk;

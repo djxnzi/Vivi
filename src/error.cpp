@@ -467,7 +467,7 @@ void print_err(const char* code, ...) {
         // General / runtime infra
         case hash("runtime_error"):             fmt = "Runtime error '%.*s'."; break;
         case hash("unhandled_node_type"):       fmt = "Unhandled node type %d."; break;
-        case hash("alloc_guard"):               fmt = "Allocation guard: single request of %zu bytes exceeds the %zu byte block limit."; break;
+        case hash("alloc_guard"):               fmt = "Allocation guard: single request of %zu bytes exceeds the %zu byte allocation limit."; break;
         case hash("malformed_stmt"):            fmt = "%s"; break;
 
         default:                                fmt = "Unknown error code"; break;

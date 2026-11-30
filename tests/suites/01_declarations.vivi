@@ -1,0 +1,113 @@
+suite_01_declarations :: () {
+    if !suite_begin("01 Declarations & Scoping") return
+
+    expect_ok("basic_decls_and_semicolons", "
+PI :: 3.14
+x := 5; x = 6
+i32 bare
+bare = 42
+println(PI, x, bare)
+", "3.14 6 42")
+
+    expect_ok("destructure_array_struct_and_assign", "
+Vec2 :: \{ x: 0, y: 0 \}
+pair :: () \{ return 10, 20 \}
+a, b := pair()
+px, py := Vec2(3, 4)
+i32 m := 0
+i32 n := 0
+m, n = pair()
+println(a, b, px, py, m, n)
+", "10 20 3 4 10 20")
+
+    expect_err("destructure_assign_type_check", "
+i32 a := 0
+i32 b := 0
+a, b = [1, \"nope\"]
+", 1, "expected i32")
+
+    expect_err("destructure_arity_mismatch", "
+a, b := [1, 2, 3]
+", 1, "Destructuring expected 2 values, got 3")
+
+    expect_ok("local_block_scoping", "
+x := 10
+if true \{
+    local y := 99
+    local a, b := [1, 2]
+    println(y, a, b)
+\}
+y := 20
+println(x, y)
+", "99 1 2\n10 20")
+
+    expect_ok("static_persists_across_calls", "
+counter :: () \{
+    static i32 n := 0
+    static a, b := [10, 20]
+    n += 1
+    a += 1
+    return n, a, b
+\}
+println(counter())
+println(counter())
+println(counter())
+", "[1, 11, 20]\n[2, 12, 20]\n[3, 13, 20]")
+
+    expect_ok("mass_type_blocks", "
+u32 \{
+    a := 1
+    b := 2
+\}
+i32 \{ d, e \}
+d = 7
+println(a == u32, b == u32, d, e)
+", "true true 7 null")
+
+    expect_ok("mut_shadowing_and_self_recursion", "
+x := 1
+f := (n) \{
+    x := 99
+    if n <= 1 return x + n
+    return f(n - 1)
+\}
+println(f(3), x)
+", "100 1")
+
+    expect_ok("all_comment_styles", "
+# hash comment
+;; lisp comment
+// slash comment
+/* multi
+   line */
+x := 7
+println(x)
+", "7")
+
+    expect_err("immut_redecl_same_scope", "
+K :: 5
+K := 6
+", 2, "Can't redeclare 'K'")
+
+    expect_err("immut_redecl_inner_fn", "
+K :: 5
+f := () \{
+    K := 6
+\}
+", 2, "Can't redeclare 'K'")
+
+    expect_err("mut_redecl_same_scope", "
+x := 1
+x := 2
+", 1, "Can't redeclare 'x'")
+
+    expect_err("builtin_redecl_reserved", "
+_len := 10
+", 2, "collides with a builtin")
+
+    expect_err("reserved_type_immut", "
+i32 :: 5
+", 2, "Type name can't be used as a declaration name")
+
+    suite_end()
+}

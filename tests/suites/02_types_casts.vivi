@@ -1,0 +1,72 @@
+suite_02_types_casts :: () {
+    if !suite_begin("02 Types, Widths & Casts") return
+
+    expect_ok("int_widths_and_wraparound", "
+u8 w := 200
+i8 s := 127
+s += 1
+u64 big := u64(-1, \"wrap\")
+println(w + 100, s, w == u8, w == i64, big)
+", "44 -128 true false 18446744073709551615")
+
+    expect_ok("explicit_casts_and_modes", "
+println(i32('A'), rune(65), i32(\"42\"), string(123), bool(5), bool(0))
+println(i8(300, \"wrap\"), i8(300, \"clamp\"), u8(-5, \"clamp\"))
+x := 300
+cast(&x, u8, \"wrap\")
+println(x, x == u8)
+", "65 A 42 123 true false\n44 127 0\n44 true")
+
+    expect_err("checked_cast_range_runtime", "
+n := 300
+println(i8(n))
+", 1, "Value doesn't fit in i8")
+
+    expect_err("checked_cast_literal_proctime", "
+println(\"should not print\")
+x := i8(100000000)
+", 2, "Value doesn't fit in i8")
+
+    expect_err("checked_cast_bad_mode", "
+println(i8(10, \"bogus\"))
+", 1, "invalid argument")
+
+    expect_ok("type_identity_and_aliases", "
+myint := i32
+x := 5
+f := 1.5
+int n := \"42\"
+println(x == i32, f == f32, myint == i32, myint(\"42\"), n, n == i32)
+", "true true true 42 42 true")
+
+    expect_err("redecl_prealiased_int", "
+int := i32
+", 1, "Can't redeclare 'int'")
+
+    expect_ok("null_empty_and_bool_coercion", "
+bool t := 7
+bool z := 0
+println(\"\" == null, [] == null, 0 == null)
+println(t, z, 1 == true, 0 == false, 2 == true)
+", "true true false\ntrue false true true false")
+
+    expect_err("string_does_not_coerce_to_bool", "
+bool b := \"true\"
+", 1, "expected bool")
+
+    expect_ok("void_and_union_void", "
+void say :: () \{ println(\"hi\") \}
+[void | i32] maybe :: (flag) \{
+    if flag return 7
+\}
+say()
+println(maybe(true), maybe(false))
+", "hi\n7 null")
+
+    expect_err("void_return_value_errors", "
+void bad :: () \{ return 1 \}
+bad()
+", 1, "Return value doesn't match declared return type 'void'")
+
+    suite_end()
+}

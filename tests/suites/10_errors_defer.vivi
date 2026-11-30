@@ -1,0 +1,76 @@
+suite_10_errors_defer :: () {
+    if !suite_begin("10 Error Handling & Defers") return
+
+    expect_ok("try_catch_and_call_stack_unwind", "
+boom :: () \{
+    a := [1]
+    x := a[99]
+    println(\"never_inner\", x)
+\}
+mid :: () \{
+    boom()
+    println(\"never_mid\")
+\}
+caught := false
+try \{
+    mid()
+    println(\"never_try\")
+\} catch (err) \{
+    caught = contains_str(err, \"Index not found\")
+\}
+contains_str :: (s, sub) \{
+    for i := 0; i <= s.len() - sub.len(); i++ \{
+        ok := true
+        for j := 0; j < sub.len(); j++ \{
+            if s.char_at(i + j) != sub.char_at(j) \{ ok = false; break \}
+        \}
+        if ok return true
+    \}
+    return false
+\}
+println(\"caught:\", caught)
+", "caught: true")
+
+    expect_ok("try_catch_io_error", "
+caught := false
+try \{
+    _open(\"/nonexistent/path/vivi_test_404.txt\", \"r\")
+\} catch (err) \{
+    caught = true
+\}
+println(caught)
+", "true")
+
+    expect_err("panic_exit_134_and_traceback", "
+inner :: () \{ panic(\"kaboom\") \}
+inner()
+", 134, "panic(): kaboom")
+
+    expect_err("exit_nonzero", "
+exit(1)
+", 1, "")
+
+    expect_ok("defer_lifo_in_fn_and_program", "
+f :: () \{
+    defer println(\"f1\")
+    defer println(\"f2\")
+    println(\"body\")
+\}
+defer println(\"prog1\")
+defer println(\"prog2\")
+f()
+println(\"after\")
+", "body\nf2\nf1\nafter\nprog2\nprog1")
+
+    expect_err_count("upfront_batch_error_reporting", "
+println(alpha_missing)
+println(beta_missing)
+", 2, 2, "'beta_missing' is not declared")
+
+    expect_err("typo_suggestion_hint", "
+counter := 10
+println(countre)
+", 2, "Did you mean 'counter'?")
+
+    suite_end()
+}

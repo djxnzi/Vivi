@@ -1,0 +1,81 @@
+suite_12_core_libs_cli :: () {
+    if !suite_begin("12 Core Libraries & CLI") return
+
+    expect_ok("prelude_printf_rand_and_override", "
+printf(\"%d %x %s %c %%\\n\", 42, 255, \"ok\", 65)
+seed(12345)
+r1 := rand()
+seed(12345)
+r2 := rand()
+println(r1 == r2)
+log := \"\"
+print = (x) \{ log ~= string(x) \}
+print(\"patched\")
+println(log)
+", "42 ff ok A %\ntrue\npatched")
+
+    expect_ok("core_math", "
+#import \"core/math\"
+println(abs(-7), min(3, 9), max(3, 9), clamp(15, 0, 10))
+println(pow(2, 5), sqrt(16), floor(3.7), ceil(3.2), round(3.6))
+", "7 3 9 10\n32 4 3 4 4")
+
+    expect_ok("core_strings", "
+#import \"core/strings\"
+println(index_of(\"hello world\", \"world\"), contains(\"hello\", \"ell\"))
+println(has_prefix(\"foobar\", \"foo\"), has_suffix(\"foobar\", \"bar\"), is_digit('7'))
+println(trim(\"  hi  \"), to_upper(\"Abc\"), to_lower(\"AbC\"), reverse(\"vivi\"))
+println(split(\"a,b,c\", \",\"), replace(\"foo bar\", \"bar\", \"baz\"))
+println(to_pascal_case(\"hello world\"), to_camel_case(\"hello world\"), to_snake_case(\"Hello World\"))
+println(hash(\"vivi\") == hash(\"vivi\"))
+", "6 true\ntrue true true\nhi ABC abc iviv\n[\"a\", \"b\", \"c\"] foo baz\nHelloWorld helloWorld hello_world\ntrue")
+
+    expect_ok("core_json", "
+#import \"core/json\"
+raw := rune(123) ~ \"\\\"a\\\": 1, \\\"b\\\": [true, \\\"hi\\\"]\" ~ rune(125)
+obj := json_parse(raw)
+s := json_stringify(obj)
+println(obj[\"a\"], obj[\"b\"][0], obj[\"b\"][1])
+println(s)
+", "1 true hi\n\{\"a\":1,\"b\":[true,\"hi\"]\}")
+
+    expect_ok("core_io_and_sys", "
+#import \"core/memory\"
+#import \"core/io\"
+#import \"core/sys\"
+p := \"/tmp/vivi_test_suite/io_probe.txt\"
+file_write(p, \"line1\\n\")
+file_append(p, \"line2\\n\")
+ex := file_exists(p)
+lines := file_lines(p)
+rc, out := capture(\"printf hello\")
+fc := feed(\"cat > /dev/null\", \"abc\")
+pc := pipe(\"printf hi\", \"cat > /dev/null\")
+println(ex, lines.len(), lines[0], lines[1], rc, out, fc, pc)
+println(sys.is_dir(\"/tmp\"), sys.abs_dir(\"/tmp/../tmp/.\"))
+", "true 2 line1 line2 0 hello 0 0\ntrue /tmp")
+
+    expect_ok("core_time", "
+#import \"core/time\"
+dt0 := dateTime(0)
+t1 := getTime(3661, 0, false)
+println(dt0, getDay(1, 1, 1970), getYear(2026), t1[0], t1[1], t1[2], t1[3])
+", "[1, 1, 1970] Thursday 2026 1 1 1 AM")
+
+    expect_cli("cli_version", "-v", 0, "Vivi is v")
+    expect_cli("cli_no_args_usage", "", 0, "Usage:")
+
+    // Prepare a small script + dir + shebang for CLI flags
+    cli_dir := "{g_scratch}/cli_proj"
+    run("mkdir -p {cli_dir}")
+    file_write("{cli_dir}/main.vivi", "void main :: (argc, argv) \{ println(\"dir_ok\", argc, argv[1]) \}\n")
+    file_write("{cli_dir}/simple.vivi", "x := 1 + 2\n")
+    file_write("{cli_dir}/shebang_tool", "#!/usr/bin/env vivi\nprintln(\"shebang_ok\")\n")
+
+    expect_cli("cli_lex_flag", "{cli_dir}/simple.vivi -lex", 0, "INT_LIT")
+    expect_cli("cli_ast_flag", "{cli_dir}/simple.vivi -ast", 0, "AST output:")
+    expect_cli("cli_dir_and_flag_argv", "{cli_dir} --mode=fast", 0, "dir_ok 2 fast")
+    expect_cli("cli_shebang_script", "{cli_dir}/shebang_tool", 0, "shebang_ok")
+
+    suite_end()
+}

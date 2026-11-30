@@ -1,0 +1,61 @@
+suite_04_arrays :: () {
+    if !suite_begin("04 Arrays") return
+
+    expect_ok("literals_keyed_and_chained_indexing", "
+t := [\"key\": [10, 20], 4, 5]
+t[\"key\"][1] += 5
+t[\"key\", 0] = 11
+t[\"new\"] = 7
+t[10] = 88
+println(t[\"key\", 0], t[\"key\"][1], t[\"new\"], t.len())
+", "11 25 7 5")
+
+    expect_ok("single_char_key_rune_equiv", "
+t := [\"a\": 10, 'b': 20]
+println(t['a'], t[\"b\"])
+", "10 20")
+
+    expect_ok("sized_arrays_and_deep_copy_fill", "
+i32[3] empty_a
+i32[3] filled := 7
+i32[2] nested := [1, 2]
+nested[0][0] = 99
+println(empty_a, filled, nested[0][0], nested[1][0])
+", "[null, null, null] [7, 7, 7] 99 1")
+
+    expect_ok("array_methods", "
+a := [3, 1, 2]
+a.push(4)
+p := a.pop()
+a.add(1, 9)
+t := a.take(1)
+a.sort()
+println(p, t, a, a.len())
+a.empty()
+println(a, a == null)
+", "4 9 [1, 2, 3] 3\n[] true")
+
+    expect_ok("array_sort_text_and_mixed", "
+s := [\"banana\", \"Apple\", \"cherry\"]
+s.sort()
+m := [10, \"20\", 1]
+m.sort()
+println(s, m)
+", "[\"Apple\", \"banana\", \"cherry\"] [1, 10, \"20\"]")
+
+    expect_err("array_sort_invalid_elem", "
+a := [[1], [2]]
+a.sort()
+", 134, "sort() can't order")
+
+    expect_ok("array_structural_equality", "
+a := [1, [2, 3]]
+b := [1, [2, 3]]
+c := [1, [2, 4]]
+k1 := [\"x\": 1, \"y\": 2]
+k2 := [\"x\": 1, \"y\": 2]
+println(a == b, a == c, a != c, k1 == k2)
+", "true false true true")
+
+    suite_end()
+}

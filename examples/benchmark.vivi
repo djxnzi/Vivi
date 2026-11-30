@@ -68,7 +68,7 @@ all += bench("sieve     ", 100000, (n) {
     return marks
 })
 
-all += bench("strings   ", 1500, (n) {
+all += bench("strings   ", 65000, (n) {
     s := ""
     for i := 0; i < n; i++ { s ~= "x" }
     return n

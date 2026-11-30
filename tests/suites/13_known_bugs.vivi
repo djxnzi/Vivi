@@ -1,0 +1,152 @@
+// Non-blocking checks for known language & core-lib bugs.
+// Each test writes the EXPECTED (correct) behavior and reports both
+// `want` and the actual partial/wrong `got` result without failing the run.
+// When a bug is fixed, the runner prints XPASS so it can be promoted to a blocking suite.
+
+suite_13_known_bugs :: () {
+    if !suite_begin("13 Known Bugs (non-blocking)") return
+
+    // Bug 1: eval.cpp ARRAY_LIT checks keys[i] before assigning it, leaving a->keyed == 0
+    expect_bug("eval_array_lit_keyed_count", "
+t := [\"key\": [10, 20], 4, 5]
+println(t[0], t[\"key\"][0])
+", "4 10")
+
+    // Bug 2: io.vivi imports core/sys locally, but sys.vivi keeps core/memory local -> io dir methods miss malloc
+    expect_bug("io_vivi_missing_local_memory_import", "
+#import \"core/io\"
+#import \"core/sys\"
+println(sys.is_dir(\"/tmp\"))
+", "true")
+
+    // Bug 3: pt_check_structure walks TYPE_BLOCK children without skipping is_proctime :: decls
+    expect_bug("proctime_mass_type_block_immut", "
+u32 \{
+    a := 1
+    C :: 3
+\}
+println(a, C, C == u32)
+", "1 3 true")
+
+    // Bug 4: parseStmt.cpp switch case-label lookahead omits TOK_DOT for multiline .Variant: labels
+    expect_bug("switch_multiline_selector_labels", "
+Color :: \{ Red, Green, Blue \}
+Color c := .Green
+res := \"\"
+if c == \{
+    .Red:   res = \"r\"
+    .Green: res = \"g\"
+    default: res = \"d\"
+\}
+println(res)
+", "g")
+
+    // Bug 5: _base.vivi defines int := i32 / float := f32 BEFORE i32/f32 cast fns exist
+    expect_bug("base_vivi_int_float_alias_identity", "
+println(int == i32, float == f32)
+", "true true")
+
+    // Bug 6: void variable declarations are silently accepted instead of rejected
+    expect_bug_err("void_var_decl_should_error", "
+void x := 1
+println(x)
+", -1, "void")
+
+    // Bug 7: top-level :: fn params aren't checked against outer :: (pt_check_structure skips is_proctime FN_DECL)
+    expect_bug_err("top_level_immut_fn_param_shadows_immut", "
+K :: 5
+f :: (K) \{ return K * 2 \}
+println(f(3))
+", 2, "Can't redeclare 'K'")
+
+    // Bug 8: top-level :: fn body undefined identifiers bypass pre-run check
+    expect_bug_err("top_level_immut_fn_body_undef_prerun", "
+f :: () \{ return nope_never_declared \}
+println(\"ran\")
+", 2, "'nope_never_declared' is not declared")
+
+    // Bug 9: static/local bypass check_fn, breaking scalar-return static fns
+    expect_bug("static_return_typed_scalar_fn", "
+static i32 f :: () \{ return 7 \}
+println(f())
+", "7")
+
+    // Bug 10: static/local with [..] multi/union return prefix fails to parse
+    expect_bug("static_return_typed_container_fn", "
+static [i32, i32] f :: () \{ return 1, 2 \}
+println(f())
+", "[1, 2]")
+
+    // Bug 11: `x not in a` fails to parse (not lexes as TOK_NEQ)
+    expect_bug("not_in_operator", "
+println(1 not in [2, 3], 2 not in [2, 3])
+", "true false")
+
+    // Bug 12: time.vivi getTime() default zulu=true assigns string into u32
+    expect_bug("time_vivi_getTime_default_zulu", "
+#import \"core/time\"
+t := getTime()
+println(t.len())
+", "4")
+
+    // Bug 13: time.vivi getMonth() takes 0-based index, but dateTime()[1] is 1-based (off by one month)
+    expect_bug("time_vivi_getMonth_1based_default", "
+#import \"core/time\"
+println(getMonth(dateTime(0)[1]))
+", "January")
+
+    // Bug 14: for k, v on keyed arrays ignores Rune (1-char) and Int keys
+    expect_bug("for_kv_single_char_rune_and_int_keys", "
+t := [\"b\": 2, 10: 99, 3]
+out := \"\"
+for k, v in t \{ out ~= \"\{k\}=\{v\} \" \}
+println(out)
+", "b=2 10=99 0=3")
+
+    // Bug 15: array.sort() moves items without moving keys
+    expect_bug("array_sort_preserves_keys", "
+t := [\"bb\": 2, \"aa\": 1, 3]
+t.sort()
+println(t[\"bb\"], t[\"aa\"])
+", "2 1")
+
+    // Bug 16: defers do not capture loop environment
+    expect_bug("defer_captures_loop_env", "
+f :: () \{
+    for i := 0; i < 3; i++ \{
+        defer println(i)
+    \}
+\}
+f()
+", "2\n1\n0")
+
+    // Bug 17: defers are skipped when an error unwinds a frame
+    expect_bug("defer_runs_on_error_unwind", "
+f :: () \{
+    defer println(\"cleaned\")
+    a := [1]
+    x := a[9]
+\}
+try \{ f() \} catch (e) \{ println(\"caught\") \}
+", "cleaned\ncaught")
+
+    // Bug 18: positional struct construction overwrites fn-valued method fields
+    expect_bug("struct_positional_ctor_skips_fn_fields", "
+Acc :: \{
+    bal: 0,
+    deposit: (n) \{ self.bal += n \},
+    name: \"a\"
+\}
+a := Acc(10, \"bob\")
+a.deposit(5)
+println(a.bal, a.name)
+", "15 bob")
+
+    // Bug 19: unsized array annotation `i32[] a := [1, 2, 3]` fails in variable declarations
+    expect_bug("unsized_array_var_decl", "
+i32[] a := [1, 2, 3]
+println(a)
+", "[1, 2, 3]")
+
+    suite_end()
+}

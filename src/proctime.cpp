@@ -356,10 +356,12 @@ static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking) {
             if (checking) pt_check_env = saved;
             break;
         }
-
+        
         case TYPE_BLOCK:
-            for (int i = 0; i < stmt->decl_count; i++)
+            for (int i = 0; i < stmt->decl_count; i++) {
+                if (checking && stmt->decls[i]->is_proctime) continue;
                 pt_walk_stmt(stmt->decls[i], owner_try, checking);
+            }
             break;
 
         case SCOPE: {

@@ -274,6 +274,18 @@ static bool value_matches_type(AstNode *type_annotation, Value v, Value *out) {
         tmp.len = s->len;
         return value_matches_type(&tmp, v, out);
     }
+    if (bound && alias.type == ValueType::Fn) {
+        for (auto &t : type_names) {
+            Value tv;
+            if (env_get(global_env, t.name, t.len, &tv) && tv.type == ValueType::Fn
+                && ((ObjFn*)tv.as.obj)->decl == ((ObjFn*)alias.as.obj)->decl) {
+                AstNode tmp = *type_annotation;
+                tmp.name = t.name;
+                tmp.len = t.len;
+                return value_matches_type(&tmp, v, out);
+            }
+        }
+    }
 
     *out = v;
     return true;
@@ -518,10 +530,13 @@ void value_print(Value v, FILE *out) {
             fprintf(out, "[");
             for (int i = 0; i < a->count; i++) {
                 if (i > 0) fprintf(out, ", ");
-                if (a->keys[i].type == ValueType::Str) {
+                if (a->keys[i].type == ValueType::Str || a->keys[i].type == ValueType::Rune) {
                     fprintf(out, "\"");
                     value_print(a->keys[i], out);
                     fprintf(out, "\": ");
+                } else if (a->keys[i].type != ValueType::Null) {
+                    value_print(a->keys[i], out);
+                    fprintf(out, ": ");
                 }
                 if (a->items[i].type == ValueType::Str) fprintf(out, "\"");
                 value_print(a->items[i], out);

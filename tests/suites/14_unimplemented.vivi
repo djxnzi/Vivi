@@ -1,0 +1,197 @@
+// Non-blocking syntax & behavior baselines for unimplemented features (todo.txt / vivi.txt).
+// Each test is written in the intended Vivi syntax and is expected to fail today (TODO).
+// When a feature is implemented, the runner prints XPASS so it can be promoted to a blocking suite.
+
+suite_14_unimplemented :: () {
+    if !suite_begin("14 Unimplemented Features Baseline (non-blocking)") return
+
+    // Tier 0
+    expect_todo("escapes_ansi_hex_octal", "
+println(i32(\"\\e\"), \"\\x41\", \"\\065\")
+", "27 A 5")
+
+    expect_todo("hex_literals", "
+println(0x10, 0xA, 0xFF)
+", "16 10 255")
+
+    expect_todo("monotonic_clock", "
+t1 := monotonic()
+sleep(0.01)
+t2 := monotonic()
+println(t2 > t1)
+", "true")
+
+    // Tier 1
+    expect_todo_contains("note_directive", "
+#note check this during proctime
+println(\"ok\")
+", "check this during proctime")
+
+    expect_todo("discard_target_underscore", "
+f32 _ := 1.0
+_ := 2
+_ :: 3
+println(\"ok\")
+", "ok")
+
+    expect_todo_files_err("import_as_underscore", [
+        ["side.vivi", "println(\"ran_side\")\nsecret :: 1\n"]
+    ], "
+#import \"side.vivi\" as _
+println(_.secret)
+", 2, "'_' is not declared")
+
+    expect_todo("defer_block", "
+f :: () \{
+    defer \{
+        println(\"d1\")
+        println(\"d2\")
+    \}
+    println(\"body\")
+\}
+f()
+", "body\nd1\nd2")
+
+    expect_todo("array_swizzling", "
+t := [1, 2, 3, 4]
+println(t.yx, t.xxx)
+", "[2, 1] [1, 1, 1]")
+
+    expect_todo("array_math_ops", "
+println([1, 2, 3] + [10, 20, 30], [1, 2] + [1, 2, 3])
+", "[11, 22, 33] [2, 4, 3]")
+
+    // Tier 2
+    expect_todo("prelude_unless_as_word", "
+unless false \{
+    println(\"unless_ran\")
+\}
+unless true \{
+    println(\"unless_skipped\")
+\}
+", "unless_ran")
+
+    expect_todo_files_err("prelude_explicit_override", [
+        ["_base.vivi", "custom_hi := () \{ _write(1, \"custom_prelude\\n\") \}\n"]
+    ], "
+#import \"_base.vivi\"
+println(\"shipped prelude should have been replaced\")
+", 2, "'println' is not declared")
+
+    expect_todo("targeted_break_continue", "
+out := \"\"
+for i := 0; i < 3; i++ \{
+    for j := 0; j < 3; j++ \{
+        if i == 1 && j == 1 \{ break i \}
+        out ~= \"\{i\}\{j\} \"
+    \}
+\}
+println(out)
+", "00 01 02 10")
+
+    // Syntax [OPEN]: Vec3 copies Vec2 :: { z: 0 } vs Vec3 :: { copies Vec2, z: 0 }
+    expect_todo("struct_copies_extend", "
+Vec2 :: \{ x: 0, y: 0 \}
+Vec3 copies Vec2 :: \{ z: 0 \}
+v := Vec3(1, 2, 3)
+println(v.x, v.y, v.z)
+", "1 2 3")
+
+    expect_todo("proctime_block_eval", "
+#proctime \{
+    a := 20
+    b := a * 2
+    ANSWER :: b + 2
+\}
+println(ANSWER)
+", "42")
+
+    expect_todo_files("targeted_import_list", [
+        ["lib.vivi", "add :: (a, b) \{ return a + b \}\nother :: () \{ return 99 \}\n"]
+    ], "
+#import add from \"lib.vivi\"
+println(add(2, 3))
+", "5")
+
+    expect_todo_files("using_namespace_in_scope", [
+        ["lib.vivi", "sum2 :: (a, b) \{ return a + b \}\n"]
+    ], "
+#import \"lib.vivi\" as m
+f :: () \{
+    using m
+    return sum2(4, 5)
+\}
+println(f())
+", "9")
+
+    expect_todo("grammar_word_inside_fn", "
+#phrase myif :: (c, block b) \{
+    if c \{ return b \}
+\}
+f :: () \{
+    myif true \{ println(\"word_in_fn\") \}
+\}
+f()
+", "word_in_fn")
+
+    expect_todo("iota_mass_decl", "
+u32 \{
+    first := iota + 1
+    second
+    third
+\}
+println(first, second, third)
+", "1 2 3")
+
+    expect_todo("mixed_return_container", "
+[i32, string | void] f :: (flag) \{
+    if flag return 1, \"ok\"
+    return 1, null
+\}
+a, b := f(true)
+println(a, b)
+", "1 ok")
+
+    expect_todo_files("scope_module_folder_level", [
+        ["pkg/a.vivi", "#scope module \{ shared := 42 \}\n"],
+        ["pkg/b.vivi", "#import \"a.vivi\"\nget_shared :: () \{ return shared \}\n"]
+    ], "
+#import \"pkg/b.vivi\"
+println(get_shared())
+", "42")
+
+    // Tier 3
+    expect_todo_files("namespaced_import_hoisting", [
+        ["mod.vivi", "B :: A + 1\nA :: 41\n"]
+    ], "
+#import \"mod.vivi\" as m
+println(m.B)
+", "42")
+
+    expect_todo_err("ext_proctime_missing_is_fatal", "
+ext icon :: \"does_not_exist_anywhere.png\"
+println(\"should_not_run\")
+", 2, "")
+
+    expect_todo("inline_ast_splice", "
+#inline inc :: (x) \{ x + 1 \}
+println(inc(41))
+", "42")
+
+    expect_todo("proctime_reflection_emit", "
+#proctime \{
+    emit(\"GEN :: 77\")
+\}
+println(GEN)
+", "77")
+
+    expect_todo_files("ffi_c_binding", [
+        ["add.c", "int add(int a, int b) \{ return a + b; \}\n"]
+    ], "
+#ffi \"add.c\" as c
+#c i32 c.add :: (i32 a, i32 b)
+println(c.add(20, 22))
+", "42")
+
+    suite_end()
+}

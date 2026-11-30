@@ -1,0 +1,115 @@
+suite_06_pointers_mem :: () {
+    if !suite_begin("06 Pointers & Raw Memory") return
+
+    expect_ok("pointer_read_write_rebind_identity", "
+x := 10
+z := 50
+i32 *p := &x
+q := p
+p* = 20
+p* += 5
+same1 := p == q
+p = &z
+same2 := p == q
+println(x, p*, q*, same1, same2)
+", "25 50 25 true false")
+
+    expect_ok("pointer_struct_autoderef_and_array_elem", "
+Vec2 :: \{ x: 0, y: 0 \}
+v := Vec2(1, 2)
+Vec2 *vp := &v
+vp.x = 42
+arr := [10, 20, 30]
+ep := &arr[1]
+ep* = 99
+println(v.x, vp.x, arr)
+", "42 42 [10, 99, 30]")
+
+    expect_ok("pointer_deref_at_use_vs_copy", "
+a := [1, 2, 3]
+ap := &a
+_set(ap*, 0, 9)
+copy := ap*
+_set(copy, 1, 8)
+println(a, copy)
+", "[9, 2, 3] [9, 8, 3]")
+
+    expect_ok("pointer_param_auto_address", "
+bump :: (*x) \{ x* += 10 \}
+n := 5
+bump(n)
+println(n)
+", "15")
+
+    expect_ok("raw_mmap_peek_poke_memcpy", "
+#import \"core/memory\"
+p := mmap(4096)
+poke(p, u32(305419896))
+p2 := p + 64
+memcpy(p2, p, 4)
+println(peek(p), peek(p + 1), peek(p2 + 2), peek(p2 + 3))
+munmap(p, 4096)
+", "120 86 52 18")
+
+    expect_ok("core_memory_malloc_free_reuse_and_coalesce", "
+#import \"core/memory\"
+a := malloc(32)
+poke(a, u32(777))
+free(a)
+b := malloc(32)
+reused_small := (a == b)
+free(b)
+
+big1 := malloc(2048)
+big2 := malloc(2048)
+free(big1)
+free(big2)
+big3 := malloc(4000)
+coalesced := (big3 == big1)
+free(big3)
+println(reused_small, coalesced)
+", "true true")
+
+    expect_err("core_memory_double_free_panics", "
+#import \"core/memory\"
+p := malloc(32)
+free(p)
+free(p)
+", 134, "double free")
+
+    expect_ok("arena_large_strings_over_64kb", "
+make_big :: (n_doubles) \{
+    s := \"abcdefgh\"
+    for i := 0; i < n_doubles; i++ \{
+        s = s ~ s
+    \}
+    return s
+\}
+roundtrip :: (string x) \{
+    y := x
+    return y
+\}
+exact_64k := make_big(13)
+over_64k := exact_64k ~ \"!\"
+big := make_big(14) ~ \"XYZ\"
+copy := roundtrip(big)
+println(exact_64k.len(), over_64k.len(), over_64k.char_at(65536))
+println(big.len(), big == copy, big.char_at(0), big.char_at(big.len() - 1))
+", "65536 65537 !\n131075 true a Z")
+
+    expect_ok("arena_large_string_file_roundtrip", "
+#import \"core/io\"
+p := \"{g_scratch}/large_str.txt\"
+s := \"0123456789abcdef\"
+for i := 0; i < 13; i++ \{ s = s ~ s \}
+s ~= \"END\"
+file_write(p, s)
+got := file_read(p)
+fd := fopen(p, \"r\")
+one_shot := fread(fd, 150000)
+fclose(fd)
+println(s.len(), got.len(), got == s, one_shot == s, got.char_at(got.len() - 1))
+", "131075 131075 true true D")
+
+    suite_end()
+}

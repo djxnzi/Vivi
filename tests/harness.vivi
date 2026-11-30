@@ -1,0 +1,433 @@
+#import "core/io"
+#import "core/sys"
+#import "core/strings"
+
+g_vivi     := "./build/vivi"
+g_scratch  := "/tmp/vivi_test_suite"
+g_filter   := ""
+g_quiet    := false
+g_case_id  := 0
+
+g_total_pass  := 0
+g_total_fail  := 0
+g_total_bug   := 0
+g_total_todo  := 0
+g_total_xpass := 0
+
+g_suite_pass  := 0
+g_suite_fail  := 0
+g_suite_bug   := 0
+g_suite_todo  := 0
+g_suite_xpass := 0
+
+g_suite_name := ""
+g_suite_on   := true
+g_failures   := []
+g_xpasses    := []
+g_start_time := 0.0
+
+harness_init :: (bin := "", filter := "", quiet := false) {
+    if bin != "" {
+        g_vivi = bin
+    } else if file_exists("./build/vivi") {
+        g_vivi = "./build/vivi"
+    } else {
+        g_vivi = "vivi"
+    }
+    g_filter = filter
+    g_quiet = quiet
+    g_start_time = timestamp()
+    run("rm -rf {g_scratch} && mkdir -p {g_scratch}")
+}
+
+harness_cleanup :: () {
+    run("rm -rf {g_scratch}")
+}
+
+suite_begin :: (name) {
+    g_suite_name  = name
+    g_suite_pass  = 0
+    g_suite_fail  = 0
+    g_suite_bug   = 0
+    g_suite_todo  = 0
+    g_suite_xpass = 0
+    if g_filter != "" && !contains(to_lower(name), to_lower(g_filter)) {
+        g_suite_on = false
+        return false
+    }
+    g_suite_on = true
+    if !g_quiet {
+        println("")
+        println(bold(cyan("==> {name}")))
+    }
+    return true
+}
+
+suite_end :: () {
+    if !g_suite_on return
+    if g_quiet {
+        parts := ""
+        if g_suite_pass > 0 { parts ~= "{g_suite_pass} passed" }
+        if g_suite_bug > 0 {
+            if parts != "" { parts ~= ", " }
+            parts ~= "{g_suite_bug} known bugs"
+        }
+        if g_suite_todo > 0 {
+            if parts != "" { parts ~= ", " }
+            parts ~= "{g_suite_todo} todo"
+        }
+        if g_suite_xpass > 0 {
+            if parts != "" { parts ~= ", " }
+            parts ~= "{g_suite_xpass} xpass"
+        }
+        if g_suite_fail > 0 {
+            if parts != "" { parts ~= ", " }
+            parts ~= "{g_suite_fail} failed"
+        }
+        if g_suite_fail > 0 {
+            println(red("FAIL"), "{g_suite_name} ({parts})")
+        } else if g_suite_xpass > 0 {
+            println(magenta("XPASS"), "{g_suite_name} ({parts})")
+        } else if g_suite_pass == 0 && (g_suite_bug > 0 || g_suite_todo > 0) {
+            println(yellow("INFO"), "{g_suite_name} ({parts})")
+        } else {
+            println(green("PASS"), "{g_suite_name} ({parts})")
+        }
+    }
+}
+
+_compact :: (text) {
+    s := trim(text)
+    if s == "" return "(empty)"
+    // Pull the most informative line (prefer [ERROR] or caret reason line)
+    if contains(s, "\n") {
+        lines := split(s, "\n")
+        first_err := ""
+        caret_msg := ""
+        for i := 0; i < lines.len(); i++ {
+            ln := trim(lines[i])
+            if first_err == "" && contains(ln, "[ERROR]") { first_err = ln }
+            if caret_msg == "" && contains(ln, "ˆ") { caret_msg = ln }
+        }
+        if first_err != "" && caret_msg != "" { return "{first_err} | {caret_msg}" }
+        if first_err != "" { return first_err }
+        out := ""
+        for i := 0; i < lines.len(); i++ {
+            if i > 0 { out ~= " \\n " }
+            out ~= trim(lines[i])
+        }
+        return out
+    }
+    return s
+}
+
+_record_pass :: (name) {
+    g_total_pass++
+    g_suite_pass++
+    if !g_quiet {
+        println("  " ~ green("ok  ") ~ " " ~ name)
+    }
+}
+
+_record_fail :: (name, detail) {
+    g_total_fail++
+    g_suite_fail++
+    g_failures.push("[{g_suite_name}] {name}: {detail}")
+    println("  " ~ red("FAIL") ~ " " ~ name)
+    println("       " ~ detail)
+}
+
+_record_bug :: (name, want_desc, rc, got_out) {
+    g_total_bug++
+    g_suite_bug++
+    if !g_quiet {
+        println("  " ~ yellow("BUG ") ~ " " ~ name)
+        println("       " ~ dim("want: ") ~ _compact(want_desc))
+        println("       " ~ dim("got : ") ~ "(rc={rc}) " ~ _compact(got_out))
+    }
+}
+
+_record_todo :: (name, want_desc, rc, got_out) {
+    g_total_todo++
+    g_suite_todo++
+    if !g_quiet {
+        println("  " ~ gray("TODO") ~ " " ~ name ~ " " ~ dim("(rc={rc}: " ~ _compact(got_out) ~ ")"))
+    }
+}
+
+_record_xpass :: (kind, name) {
+    g_total_xpass++
+    g_suite_xpass++
+    g_xpasses.push("[{g_suite_name}] ({kind}) {name}")
+    println("  " ~ magenta("XPASS") ~ " " ~ name ~ " " ~ dim("(was {kind} — now passes! promote to blocking test)"))
+}
+
+_count_errors :: (text) {
+    if text == "" return 0
+    n := 0
+    pos := index_of(text, "[ERROR]", 0)
+    while pos != -1 {
+        n++
+        pos = index_of(text, "[ERROR]", pos + 7)
+    }
+    return n
+}
+
+run_vivi_code :: (code) {
+    g_case_id++
+    path := "{g_scratch}/t_{g_case_id}.vivi"
+    file_write(path, code)
+    rc, out := capture("{g_vivi} {path} 2>&1")
+    return rc, out
+}
+
+run_vivi_files :: (files, main_code) {
+    g_case_id++
+    dir := "{g_scratch}/m_{g_case_id}"
+    run("mkdir -p {dir}")
+    for i := 0; i < files.len(); i++ {
+        pair := files[i]
+        rel := pair[0]
+        body := pair[1]
+        full := "{dir}/{rel}"
+        if contains(rel, "/") {
+            run("mkdir -p $(dirname '{full}')")
+        }
+        file_write(full, body)
+    }
+    main_path := "{dir}/main.vivi"
+    file_write(main_path, main_code)
+    rc, out := capture("{g_vivi} {main_path} 2>&1")
+    return rc, out
+}
+
+// ---- Blocking assertions ----
+
+expect_ok :: (name, code, want_out) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    got := trim(out)
+    want := trim(want_out)
+    errs := _count_errors(out)
+    if rc == 0 && errs == 0 && got == want {
+        _record_pass(name)
+    } else {
+        _record_fail(name, "rc={rc} (want 0), errs={errs}\n       want: [{want}]\n       got:  [{got}]")
+    }
+}
+
+expect_ok_contains :: (name, code, want_sub) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    errs := _count_errors(out)
+    if rc == 0 && errs == 0 && contains(out, want_sub) {
+        _record_pass(name)
+    } else {
+        _record_fail(name, "rc={rc} (want 0), errs={errs}\n       want substring: [{want_sub}]\n       got: [{trim(out)}]")
+    }
+}
+
+expect_err :: (name, code, want_code, want_sub) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    code_ok := (want_code == -1) ? (rc != 0) : (rc == want_code)
+    sub_ok := (want_sub == "") ? true : contains(out, want_sub)
+    if code_ok && sub_ok {
+        _record_pass(name)
+    } else {
+        _record_fail(name, "rc={rc} (want {want_code})\n       want substring: [{want_sub}]\n       got: [{trim(out)}]")
+    }
+}
+
+expect_err_count :: (name, code, want_code, want_count, want_sub) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    errs := _count_errors(out)
+    code_ok := (want_code == -1) ? (rc != 0) : (rc == want_code)
+    sub_ok := (want_sub == "") ? true : contains(out, want_sub)
+    if code_ok && errs == want_count && sub_ok {
+        _record_pass(name)
+    } else {
+        _record_fail(name, "rc={rc} (want {want_code}), [ERROR] count={errs} (want {want_count})\n       want substring: [{want_sub}]\n       got: [{trim(out)}]")
+    }
+}
+
+expect_files_ok :: (name, files, main_code, want_out) {
+    if !g_suite_on return
+    rc, out := run_vivi_files(files, main_code)
+    got := trim(out)
+    want := trim(want_out)
+    errs := _count_errors(out)
+    if rc == 0 && errs == 0 && got == want {
+        _record_pass(name)
+    } else {
+        _record_fail(name, "rc={rc} (want 0), errs={errs}\n       want: [{want}]\n       got:  [{got}]")
+    }
+}
+
+expect_files_err :: (name, files, main_code, want_code, want_sub) {
+    if !g_suite_on return
+    rc, out := run_vivi_files(files, main_code)
+    code_ok := (want_code == -1) ? (rc != 0) : (rc == want_code)
+    sub_ok := (want_sub == "") ? true : contains(out, want_sub)
+    if code_ok && sub_ok {
+        _record_pass(name)
+    } else {
+        _record_fail(name, "rc={rc} (want {want_code})\n       want substring: [{want_sub}]\n       got: [{trim(out)}]")
+    }
+}
+
+expect_cli :: (name, args_str, want_code, want_sub) {
+    if !g_suite_on return
+    rc, out := capture("{g_vivi} {args_str} 2>&1")
+    code_ok := (want_code == -1) ? (rc != 0) : (rc == want_code)
+    sub_ok := (want_sub == "") ? true : contains(out, want_sub)
+    if code_ok && sub_ok {
+        _record_pass(name)
+    } else {
+        _record_fail(name, "cli `{args_str}` rc={rc} (want {want_code})\n       want substring: [{want_sub}]\n       got: [{trim(out)}]")
+    }
+}
+
+// ---- Non-blocking known-bug checks (report expected vs actual partial result) ----
+
+expect_bug :: (name, code, want_out) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    got := trim(out)
+    want := trim(want_out)
+    errs := _count_errors(out)
+    if rc == 0 && errs == 0 && got == want {
+        _record_xpass("BUG", name)
+    } else {
+        _record_bug(name, "(rc=0) {want}", rc, out)
+    }
+}
+
+expect_bug_err :: (name, code, want_code, want_sub) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    code_ok := (want_code == -1) ? (rc != 0) : (rc == want_code)
+    sub_ok := (want_sub == "") ? true : contains(out, want_sub)
+    if code_ok && sub_ok {
+        _record_xpass("BUG", name)
+    } else {
+        _record_bug(name, "(rc={want_code}) contains \"{want_sub}\"", rc, out)
+    }
+}
+
+expect_bug_files :: (name, files, main_code, want_out) {
+    if !g_suite_on return
+    rc, out := run_vivi_files(files, main_code)
+    got := trim(out)
+    want := trim(want_out)
+    errs := _count_errors(out)
+    if rc == 0 && errs == 0 && got == want {
+        _record_xpass("BUG", name)
+    } else {
+        _record_bug(name, "(rc=0) {want}", rc, out)
+    }
+}
+
+// ---- Non-blocking unimplemented-feature baseline checks ----
+
+expect_todo :: (name, code, want_out) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    got := trim(out)
+    want := trim(want_out)
+    errs := _count_errors(out)
+    if rc == 0 && errs == 0 && got == want {
+        _record_xpass("TODO", name)
+    } else {
+        _record_todo(name, want, rc, out)
+    }
+}
+
+expect_todo_contains :: (name, code, want_sub) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    errs := _count_errors(out)
+    if rc == 0 && errs == 0 && contains(out, want_sub) {
+        _record_xpass("TODO", name)
+    } else {
+        _record_todo(name, want_sub, rc, out)
+    }
+}
+
+expect_todo_err :: (name, code, want_code, want_sub) {
+    if !g_suite_on return
+    rc, out := run_vivi_code(code)
+    code_ok := (want_code == -1) ? (rc != 0) : (rc == want_code)
+    sub_ok := (want_sub == "") ? true : contains(out, want_sub)
+    if code_ok && sub_ok {
+        _record_xpass("TODO", name)
+    } else {
+        _record_todo(name, "rc={want_code} {want_sub}", rc, out)
+    }
+}
+
+expect_todo_files :: (name, files, main_code, want_out) {
+    if !g_suite_on return
+    rc, out := run_vivi_files(files, main_code)
+    got := trim(out)
+    want := trim(want_out)
+    errs := _count_errors(out)
+    if rc == 0 && errs == 0 && got == want {
+        _record_xpass("TODO", name)
+    } else {
+        _record_todo(name, want, rc, out)
+    }
+}
+
+expect_todo_files_err :: (name, files, main_code, want_code, want_sub) {
+    if !g_suite_on return
+    rc, out := run_vivi_files(files, main_code)
+    code_ok := (want_code == -1) ? (rc != 0) : (rc == want_code)
+    sub_ok := (want_sub == "") ? true : contains(out, want_sub)
+    if code_ok && sub_ok {
+        _record_xpass("TODO", name)
+    } else {
+        _record_todo(name, "rc={want_code} {want_sub}", rc, out)
+    }
+}
+
+harness_finish :: () {
+    harness_cleanup()
+    elapsed := i32((timestamp() - g_start_time) * 1000)
+    total := g_total_pass + g_total_fail
+
+    nonblock := ""
+    if g_total_bug > 0 { nonblock ~= "{g_total_bug} known bugs" }
+    if g_total_todo > 0 {
+        if nonblock != "" { nonblock ~= ", " }
+        nonblock ~= "{g_total_todo} todo"
+    }
+    if g_total_xpass > 0 {
+        if nonblock != "" { nonblock ~= ", " }
+        nonblock ~= "{g_total_xpass} xpass"
+    }
+    suffix := (nonblock != "") ? " | {nonblock}" : ""
+
+    println("")
+    if g_total_fail == 0 {
+        println(bold(green("ALL {g_total_pass}/{total} TESTS PASSED")) ~ suffix ~ " ({elapsed}ms)")
+    } else {
+        println(bold(red("{g_total_fail}/{total} TESTS FAILED")) ~ " ({g_total_pass} passed" ~ suffix ~ ", {elapsed}ms)")
+        println("")
+        println(bold("Failures:"))
+        for i := 0; i < g_failures.len(); i++ {
+            println("  - " ~ g_failures[i])
+        }
+    }
+
+    if g_total_xpass > 0 {
+        println("")
+        println(bold(magenta("Unexpected Passes (ready to promote to blocking tests):")))
+        for i := 0; i < g_xpasses.len(); i++ {
+            println("  + " ~ g_xpasses[i])
+        }
+    }
+
+    if g_total_fail == 0 { exit(0) } else { exit(1) }
+}

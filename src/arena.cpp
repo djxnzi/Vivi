@@ -1,9 +1,11 @@
 #define ARENA_BLOCK_SIZE (64 * 1024)
+#define ARENA_MAX_ALLOC  (256 * 1024 * 1024)
 
 struct ArenaBlock {
     ArenaBlock *next;
     size_t used;
-    unsigned char data[ARENA_BLOCK_SIZE];
+    size_t cap;
+    unsigned char *data;
 };
 
 struct Arena {
@@ -16,13 +18,31 @@ static Arena g_value_arena = { nullptr };  // copies owned, recycled through g_f
 static ArenaBlock *g_spare = nullptr;      // released temp blocks, reused before malloc
 static void *g_free[64];                   // free value chunks, indexed by log2 of chunk size
 
-static ArenaBlock* arena_new_block() {
-    ArenaBlock *b = g_spare;
+static void alloc_guard_fail(size_t size) {
+    try_depth = 0;
+    top_exit_code = CODE_PANIC;
+    error_handler = &top_handler;
+    print_err("alloc_guard", size, (size_t)ARENA_MAX_ALLOC);
+    exit(CODE_PANIC);
+}
 
-    if (b) {
+static void oom_fail(size_t size) {
+    fprintf(stderr, "Out of memory allocating %zu bytes.\n", size);
+    exit(CODE_PANIC);
+}
+
+static ArenaBlock* arena_new_block(size_t cap = ARENA_BLOCK_SIZE) {
+    ArenaBlock *b = nullptr;
+
+    if (cap <= ARENA_BLOCK_SIZE && g_spare) {
+        b = g_spare;
         g_spare = b->next;
     } else {
-        b = (ArenaBlock*)malloc(sizeof(ArenaBlock));
+        size_t alloc_cap = cap > ARENA_BLOCK_SIZE ? cap : (size_t)ARENA_BLOCK_SIZE;
+        b = (ArenaBlock*)malloc(sizeof(ArenaBlock) + alloc_cap);
+        if (!b) oom_fail(alloc_cap);
+        b->cap = alloc_cap;
+        b->data = (unsigned char*)(b + 1);
     }
 
     b->next = nullptr;
@@ -31,28 +51,19 @@ static ArenaBlock* arena_new_block() {
 }
 
 static void* arena_alloc(size_t size, Arena *arena = &g_temp_arena) {
-    size = (size + 7) & ~((size_t)7);
-
-    if (size > ARENA_BLOCK_SIZE) {
-        try_depth = 0;
-        top_exit_code = CODE_PANIC;
-        error_handler = &top_handler;
-        print_err("alloc_guard", size, (size_t)ARENA_BLOCK_SIZE);
-        exit(CODE_PANIC);
+    if (size > ARENA_MAX_ALLOC) {
+        alloc_guard_fail(size);
     }
 
-    if (!arena->head) {
-        arena->head = arena_new_block();
+    size = (size + 7) & ~((size_t)7);
+
+    if (!arena->head || arena->head->used + size > arena->head->cap) {
+        ArenaBlock *nb = arena_new_block(size);
+        nb->next = arena->head;
+        arena->head = nb;
     }
 
     ArenaBlock *b = arena->head;
-    if (b->used + size > ARENA_BLOCK_SIZE) {
-        ArenaBlock *nb = arena_new_block();
-        nb->next = arena->head;
-        arena->head = nb;
-        b = nb;
-    }
-
     void *ptr = b->data + b->used;
     b->used += size;
     return ptr;
@@ -67,8 +78,12 @@ static void temp_release(ArenaMark m) {
     while (g_temp_arena.head != m.head) {
         ArenaBlock *b = g_temp_arena.head;
         g_temp_arena.head = b->next;
-        b->next = g_spare;
-        g_spare = b;
+        if (b->cap > ARENA_BLOCK_SIZE) {
+            free(b);
+        } else {
+            b->next = g_spare;
+            g_spare = b;
+        }
     }
     if (m.head) m.head->used = m.used;
 }
@@ -80,6 +95,15 @@ static int size_class(size_t size) {
 }
 
 static void* value_alloc(size_t size) {
+    if (size > ARENA_BLOCK_SIZE) {
+        if (size > ARENA_MAX_ALLOC) {
+            alloc_guard_fail(size);
+        }
+        void *p = malloc(size);
+        if (!p) oom_fail(size);
+        return p;
+    }
+
     int c = size_class(size);
     void *p = g_free[c];
     if (p) { g_free[c] = *(void**)p; return p; }
@@ -87,6 +111,11 @@ static void* value_alloc(size_t size) {
 }
 
 static void value_release(void *p, size_t size) {
+    if (size > ARENA_BLOCK_SIZE) {
+        free(p);
+        return;
+    }
+
     int c = size_class(size);
     *(void**)p = g_free[c];
     g_free[c] = p;

@@ -1,0 +1,109 @@
+suite_11_proctime_imports_scope :: () {
+    if !suite_begin("11 Proctime, Imports, #scope & ext") return
+
+    expect_ok("proctime_order_independent_and_fn_hoist", "
+B :: A + 1
+p :: Vec2(B, 2)
+println(greet(p.x), p.y)
+A :: 41
+Vec2 :: \{ x: 0, y: 0 \}
+greet :: (n) \{ return n * 2 \}
+", "84 2")
+
+    expect_err("proctime_cycle_detected", "
+A :: B + 1
+B :: A + 1
+", 2, "Circular proctime dependency")
+
+    expect_files_ok("flat_import_hoisting_and_dedup", [
+        ["lib.vivi", "B :: A + 1\ncount := 0\ncount += 1\n"]
+    ], "
+println(B)
+#import \"lib.vivi\"
+#import \"lib.vivi\"
+A :: 10
+println(count)
+", "11\n1")
+
+    expect_files_ok("namespaced_import_live_access_methods_defers", [
+        ["mod.vivi", "
+PI :: 3
+val := 10
+get_val :: () \{ return val \}
+helper := () \{ return 1 \}
+call_helper :: () \{ return helper() \}
+#method bump :: (n) \{ return self + n \}
+defer println(\"mod_defer\")
+"]
+    ], "
+PI :: 99
+#import \"mod.vivi\" as m
+m.val = 25
+m.helper = () \{ return 77 \}
+x := 5
+println(PI, m.PI, m.val, m.get_val(), m.call_helper(), x.m.bump(3))
+", "mod_defer\n99 3 25 25 77 8")
+
+    expect_files_err("namespaced_immut_write_rejected", [
+        ["mod.vivi", "C :: 5\n"]
+    ], "
+#import \"mod.vivi\" as m
+m.C = 9
+", 1, "Can't redeclare 'C'")
+
+    expect_files_ok("scope_local_readable_and_global_exported", [
+        ["mod.vivi", "
+#scope local \{
+    secret := 40
+    #method _add_secret :: () \{ return self + secret \}
+\}
+#scope global \{
+    pub_val := secret + 2
+    read_secret :: () \{ return secret \}
+    #method with_secret :: () \{ return self._add_secret() \}
+\}
+"]
+    ], "
+#import \"mod.vivi\"
+n := 8
+println(pub_val, read_secret(), n.with_secret())
+", "42 40 48")
+
+    expect_files_err("scope_local_hidden_from_flat_importer", [
+        ["mod.vivi", "#scope local \{ secret := 42 \}\n"]
+    ], "
+#import \"mod.vivi\"
+println(secret)
+", 2, "'secret' is not declared")
+
+    expect_files_err("scope_local_hidden_from_ns_importer", [
+        ["mod.vivi", "#scope local \{ secret := 42 \}\nvisible := 1\n"]
+    ], "
+#import \"mod.vivi\" as m
+println(m.secret)
+", 1, "No such field 'secret'")
+
+    expect_files_ok("scope_local_import_shared_instance", [
+        ["counter.vivi", "n := 0\nbump :: () \{ n += 1; return n \}\n"],
+        ["a.vivi", "#scope local \{ #import \"counter.vivi\" \}\nfa :: () \{ return bump() \}\n"],
+        ["b.vivi", "#scope local \{ #import \"counter.vivi\" \}\nfb :: () \{ return bump() \}\n"]
+    ], "
+#import \"a.vivi\"
+#import \"b.vivi\"
+println(fa(), fb())
+", "1 2")
+
+    expect_err("scope_bad_kind", "
+#scope bogus \{ x := 1 \}
+", 2, "expected 'local' or 'global' after '#scope'")
+
+    expect_files_ok("ext_asset_metadata", [
+        ["data.txt", "hello!"]
+    ], "
+ext good :: \"data.txt\"
+ext miss :: \"missing.txt\"
+println(good.exists, good.size, miss.exists, miss.size)
+", "true 6 false 0")
+
+    suite_end()
+}

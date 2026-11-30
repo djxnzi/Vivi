@@ -1,0 +1,66 @@
+suite_08_methods_phrases :: () {
+    if !suite_begin("08 Methods & Phrases") return
+
+    expect_ok("method_mutate_chain_and_literal_receiver", "
+#method double :: () \{
+    self = self * 2
+    return self
+\}
+#method add_n :: (n) \{
+    self = self + n
+    return self
+\}
+a := 5
+a.double
+b := a.add_n(3).double
+c := 4.double
+println(a, b, c)
+", "13 26 8")
+
+    expect_ok("method_reassignment_promote_and_demote", "
+#method len = () \{ return 999 \}
+t := [1, 2, 3]
+println(t.len(), \"hi\".len())
+
+#method foo := () \{ return self + 1 \}
+x := 10
+r1 := x.foo
+foo = (v) \{ return v + 100 \}
+r2 := foo(10)
+#method foo = () \{ return self + 200 \}
+r3 := x.foo
+println(r1, r2, r3)
+", "999 999\n11 110 210")
+
+    expect_err("self_outside_method", "
+println(self)
+", 2, "'self' used outside a method")
+
+    expect_err("duplicate_method_error", "
+#method dup :: () \{ return 1 \}
+#method dup :: () \{ return 2 \}
+", 2, "already declared")
+
+    expect_ok("phrase_value_op_and_hoisting", "
+println(inc(41))
+#phrase i32 inc :: (i32 x) \{ return x + 1 \}
+", "42")
+
+    expect_ok("phrase_grammar_word_block_splice", "
+#phrase when :: (cond, block body) \{
+    if cond \{ return body \}
+\}
+when true \{
+    println(\"spliced_yes\")
+\}
+when false \{
+    println(\"spliced_no\")
+\}
+", "spliced_yes")
+
+    expect_err("phrase_missing_body", "
+#phrase bad :: (i32 x)
+", 2, "#phrase requires a body")
+
+    suite_end()
+}

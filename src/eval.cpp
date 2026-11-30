@@ -497,8 +497,8 @@ static Value eval_expr(AstNode *node) {
             for (int i = 0; i < n; i++) {
                 AstNode *elem = node->items[i];
                 if (elem->type == ARRAY_ENTRY) {
-                    if (a->keys[i].type != ValueType::Null) a->keyed++;
                     a->keys[i]  = eval_expr(elem->key);
+                    if (a->keys[i].type != ValueType::Null) a->keyed++;
                     a->items[i] = eval_expr(elem->value);
                 } else {
                     a->keys[i]  = make_null();

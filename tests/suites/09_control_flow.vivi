@@ -1,0 +1,110 @@
+suite_09_control_flow :: () {
+    if !suite_begin("09 Control Flow & Switch") return
+
+    expect_ok("if_else_braceless_and_expr", "
+score := 35
+tier := if score > 50 \{ \"high\" \} else if score > 20 \{ \"mid\" \} else \{ \"low\" \}
+tag := \"\"
+if score > 20 tag = \"ok\" else tag = \"no\"
+println(tier, tag)
+", "mid ok")
+
+    expect_ok("while_and_for_forms", "
+sum := 0
+n := 1
+while n <= 4 \{ sum += n; n++ \}
+rsum := 0
+for 1..5 \{ rsum += ix \}
+csum := 0
+for i := 0; i < 4; i++; \{
+    if i == 1 continue
+    if i == 3 break
+    csum += i
+\}
+isum := 0
+for k in 1..3 \{ isum += k \}
+println(sum, rsum, csum, isum)
+", "10 15 2 6")
+
+    expect_ok("for_in_array_struct_string_enum", "
+#import \"core/strings\"
+Color :: \{ Red, Green, Blue \}
+p := \{ a: 1, b: 2 \}
+s_out := \"\"
+for k, v in p \{ s_out ~= \"\{k\}=\{v\} \" \}
+str_out := \"\"
+for idx, ch in \"hi\" \{ str_out ~= \"\{idx\}:\{ch\} \" \}
+enum_out := \"\"
+for k, v in Color \{ enum_out ~= \"\{k\}:\{v\} \" \}
+println(trim(s_out))
+println(trim(str_out))
+println(trim(enum_out))
+", "a=1 b=2\n0:h 1:i\nRed:0 Green:1 Blue:2")
+
+    expect_ok("free_i_ix_and_writeback", "
+Color :: \{ Red, Green \}
+Pair :: \{ x: 0, y: 0 \}
+a := [1, 2, 3]
+for a \{ ix = ix * 10 \}
+b := [1, 2, 3]
+for v in b \{ v = v + 5 \}
+inst := Pair(2, 3)
+for inst \{ ix = ix * 2 \}
+for Color \{ ix = 99 \}
+println(a, b, inst.x, inst.y, Color.Red)
+", "[10, 20, 30] [6, 7, 8] 4 6 0")
+
+    expect_ok("switch_value_range_type_fallthrough_guard", "
+Vec2 :: \{ x: 0, y: 0 \}
+classify :: (v) \{
+    switch v \{
+        u8:   return \"u8\"
+        i32:  return \"i32\"
+        Vec2: return \"vec2\"
+        default: return \"other\"
+    \}
+\}
+bucket :: (n) \{
+    switch n \{
+        0..3: return \"low\"
+        4..9: return \"high\"
+        default: return \"out\"
+    \}
+\}
+ft := \"\"
+switch 1 \{
+    1:
+        ft ~= \"a\"
+        fallthrough
+    2:
+        ft ~= \"b\"
+    default:
+        ft ~= \"c\"
+\}
+g_hit := \"no\"
+switch 5 in [1, 5, 9] \{
+    5: g_hit = \"yes\"
+    default: g_hit = \"def\"
+\}
+g_miss := \"no\"
+switch 5 in [1, 2, 3] \{
+    5: g_miss = \"yes\"
+    default: g_miss = \"def\"
+\}
+println(bucket(2), bucket(7), classify(u8(9)), classify(9), classify(Vec2(1, 2)), classify(\"x\"))
+println(ft, g_hit, g_miss)
+", "low high u8 i32 vec2 other\nab yes def")
+
+    expect_ok("jai_style_if_switch", "
+x := 2
+res := \"\"
+if x == \{
+    1: res = \"one\"
+    2: res = \"two\"
+    default: res = \"other\"
+\}
+println(res)
+", "two")
+
+    suite_end()
+}

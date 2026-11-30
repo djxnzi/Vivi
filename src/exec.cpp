@@ -772,7 +772,7 @@ static AstNode* exec_stmt(AstNode *node) {
                 if (single) {
                     env_define(global_env, node->key_name, node->key_len, a->items[i], false);
                 } else {
-                    Value key_val = (a->keys[i].type == ValueType::Str) ? a->keys[i] : make_int(seen++);
+                    Value key_val = (a->keys[i].type != ValueType::Null) ? a->keys[i] : make_int(seen++);
                     env_define(global_env, node->key_name, node->key_len, key_val, false);
                     env_define(global_env, node->val_name, node->val_len, a->items[i], false);
                 }

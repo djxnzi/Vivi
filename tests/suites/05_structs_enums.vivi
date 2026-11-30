@@ -1,0 +1,81 @@
+suite_05_structs_enums :: () {
+    if !suite_begin("05 Structs, Enums, Flags & Selectors") return
+
+    expect_ok("struct_modern_old_copy_and_siblings", "
+Vec2 :: \{ i32 x: 0, i32 y: 0 \}
+struct OldP \{ x: 1, y: 2 \}
+Mask :: \{ a: 1, b: 2, ab: a | b \}
+v := Vec2(10, 20)
+w := v
+w.x = 99
+o := OldP(5, 6)
+println(v.x, v.y, w.x, o.x, o.y, Mask.ab, v == Vec2, o == OldP)
+", "10 20 99 5 6 3 true true")
+
+    expect_ok("struct_annotations_and_methods", "
+Vec2 :: \{ x: 0, y: 0 \}
+Vec2 mk :: (Vec2 p) \{ return Vec2(p.x + 1, p.y + 1) \}
+Obj := \{
+    tag: \"blep\",
+    say: () \{ return self.tag \}
+\}
+Vec2 a := Vec2(2, 3)
+println(mk(a), Obj.say())
+", "Vec2\{x: 3, y: 4\} blep")
+
+    expect_err("struct_annotation_bad", "
+Vec2 :: \{ x: 0, y: 0 \}
+Vec2 v := 123
+", 1, "expected Vec2")
+
+    expect_ok("struct_structural_equality", "
+Vec2 :: \{ x: 0, y: 0 \}
+println(\{ x: 1, y: 2 \} == \{ y: 2, x: 1 \})
+println(Vec2(1, 2) == Vec2(1, 2), Vec2(1, 2) == Vec2(1, 3))
+println(\{ x: 1, y: 2 \} == Vec2(1, 2))
+", "true\ntrue false\nfalse")
+
+    expect_ok("enums_inferred_typed_and_selectors", "
+Color :: \{ Red, Green, Blue \}
+u8 enum Small :: \{ A: 10, B, C \}
+Cats :: \{ Felix, Tom \}
+Cats c := .Tom
+Color pick :: () \{ return .Blue \}
+same :: (Cats x) \{ return x == .Tom \}
+println(Color.Red, Color.Green, Color.Blue, Small.B, Small.B == u8)
+println(c, pick(), same(.Tom), .Green)
+", "0 1 2 11 true\n1 2 true 1")
+
+    expect_err("enum_enforced_non_int", "
+enum Bad :: \{ A: \"nope\" \}
+", 2, "expected enum, got string")
+
+    expect_err("enum_annotation_rejects_raw_int", "
+Cats :: \{ Felix, Tom \}
+Cats c := 9
+", 1, "expected Cats")
+
+    expect_err("selector_ambiguous", "
+A :: \{ X, Y \}
+B :: \{ X, Z \}
+println(.X)
+", 1, "more than one declared struct has that field")
+
+    expect_err("selector_unknown", "
+A :: \{ X \}
+println(.Nope)
+", 1, "no declared struct has that field")
+
+    expect_ok("flags_and_flag_sets", "
+#flags Perms :: \{ Read, Write, Exec \}
+check :: (Perms) \{ return Perms \}
+Perms p := .Read | .Exec
+println(Perms.Read, Perms.Write, Perms.Exec, p, check(\{.Read, .Write\}), check())
+", "1 2 4 5 3 0")
+
+    expect_err_count("flags_explicit_value_error", "
+#flags Bad :: \{ A: 1, B: 2 \}
+", 2, 1, "Remove the #flags directive")
+
+    suite_end()
+}

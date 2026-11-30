@@ -1,0 +1,60 @@
+// Vivi self-hosted test suite
+//
+// Usage:
+//   vivi tests                 Run all suites (blocking + non-blocking bugs & todos)
+//   vivi tests <filter>        Run suites whose name contains <filter> (case-insensitive)
+//   vivi tests -q              Quiet mode (one summary line per suite)
+//   vivi tests -b <path>       Use a specific vivi binary (default: ./build/vivi or vivi)
+
+#import "harness.vivi"
+#import "suites/01_declarations.vivi"
+#import "suites/02_types_casts.vivi"
+#import "suites/03_operators.vivi"
+#import "suites/04_arrays.vivi"
+#import "suites/05_structs_enums.vivi"
+#import "suites/06_pointers_mem.vivi"
+#import "suites/07_functions.vivi"
+#import "suites/08_methods_phrases.vivi"
+#import "suites/09_control_flow.vivi"
+#import "suites/10_errors_defer.vivi"
+#import "suites/11_proctime_imports_scope.vivi"
+#import "suites/12_core_libs_cli.vivi"
+#import "suites/13_known_bugs.vivi"
+#import "suites/14_unimplemented.vivi"
+
+void main :: (argc, argv) {
+    bin := ""
+    filter := ""
+    quiet := false
+
+    for i := 1; i < argc; i++ {
+        arg := argv[i]
+        if arg == "-q" {
+            quiet = true
+        } else if arg == "-b" && i + 1 < argc {
+            i++
+            bin = argv[i]
+        } else {
+            filter = arg
+        }
+    }
+
+    harness_init(bin, filter, quiet)
+
+    suite_01_declarations()
+    suite_02_types_casts()
+    suite_03_operators()
+    suite_04_arrays()
+    suite_05_structs_enums()
+    suite_06_pointers_mem()
+    suite_07_functions()
+    suite_08_methods_phrases()
+    suite_09_control_flow()
+    suite_10_errors_defer()
+    suite_11_proctime_imports_scope()
+    suite_12_core_libs_cli()
+    suite_13_known_bugs()
+    suite_14_unimplemented()
+
+    harness_finish()
+}

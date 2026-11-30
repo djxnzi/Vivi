@@ -300,6 +300,10 @@ static AstNode* parse_switch_case(Parser *p) {
     ast_list_init(&stmts);
 
     while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
+        if (p->current.preceded_nl && check(p, TOK_DOT) &&
+            peek_at(p, 1).type == TOK_IDENT && peek_at(p, 2).type == TOK_COLON) {
+            break;
+        }
         if (p->current.preceded_nl &&
             (check(p, TOK_INT_LIT) ||
             check(p, TOK_FLOAT_LIT) ||
@@ -326,6 +330,9 @@ static AstNode* parse_switch_case(Parser *p) {
         {
             Token next = peek_at(p, 1);
             if (next.type == TOK_COLON) {
+                break;
+            }
+            if (next.type == TOK_DOT && peek_at(p, 2).type == TOK_IDENT && peek_at(p, 3).type == TOK_COLON) {
                 break;
             }
             if (next.type == TOK_SLICE) {

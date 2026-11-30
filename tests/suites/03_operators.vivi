@@ -1,0 +1,58 @@
+suite_03_operators :: () {
+    if !suite_begin("03 Operators, Precedence & Strings") return
+
+    expect_ok("arithmetic_and_compound", "
+x := 10
+x += 5; x -= 3; x *= 2; x /= 4; x %= 4
+a := x++
+b := x--
+println(a, b, x, 2 + 3 * 4, (2 + 3) * 4)
+", "2 3 2 14 20")
+
+    expect_ok("logic_and_not_and_in", "
+calls := 0
+bump := () \{ calls++; return true \}
+_r1 := false && bump()
+_r2 := true || bump()
+println(calls, 1 not 2, !false == true, 2 in [1, 2, 3], 9 in [1, 2, 3])
+", "0 true true true false")
+
+    expect_ok("bitwise_and_contextual_pipe", "
+println(6 & 3, 6 ^ 3, ~0, 1 << 4, 16 >> 2)
+println(0 | 8, 5 | 2, null | \"fallback\", \"keep\" | \"drop\")
+", "2 5 -1 16 4\n8 7 fallback keep")
+
+    expect_ok("precedence_and_ternary", "
+a := 6; b := 3; c := 2
+println(a & b == c, 1 << 2 + 1, 1 + 2 | 4, null | 5 + 1)
+println((true ? null : 3) | 9, true ? null : 3 | 9)
+println(false ? 1 : true ? 2 : 3)
+", "true 8 7 6\n9 9\n2")
+
+    expect_err("no_chained_assignment", "
+a := 0; b := 0
+a = b = 3
+", 2, "expected newline or ';'")
+
+    expect_err("bitwise_int_only", "
+println(1.5 & 2)
+", 1, "Bitwise operators only support integers")
+
+    expect_err("math_gap_names_op", "
+println([1] + [2])
+", 1, "Operator '+' does not support this operand type")
+
+    expect_ok("coercion_concat_and_interpolation", "
+i32 n := \"10\"
+x := 5; y := 10
+s := \"a\"
+s ~= \"b\"
+println(\"10\" + 5, \"10\" + \"10\", n, s, \"10\{x\}\", \"\{x\}\{y\}\", \"\{x + y\}\")
+", "15 20 10 ab 105 510 15")
+
+    expect_err("bad_string_coercion", "
+println(10 + \"nope\")
+", 1, "Can't coerce non-numeric string")
+
+    suite_end()
+}

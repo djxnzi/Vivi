@@ -11,6 +11,7 @@ fclose := (fd) { return _close(fd) }
 
 #scope local {
 
+    #import "core/memory"
     #import "core/sys"
 
     IO_DEFAULTS :: {
