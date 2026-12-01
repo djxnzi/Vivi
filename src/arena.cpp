@@ -14,11 +14,11 @@ struct Arena {
 
 // this change required so threads dont cause issues.
 
-static thread_local Arena g_ast_arena = { nullptr };    // AST and source, never release this
-static thread_local Arena g_temp_arena = { nullptr };   // runtime temps, released back to a marked point
-static thread_local Arena g_value_arena = { nullptr };  // copies owned, recycled through g_free
-static thread_local ArenaBlock *g_spare = nullptr;      // released temp blocks, reused before malloc
-static thread_local void *g_free[64];                   // free value chunks, indexed by log2 of chunk size
+static Arena g_ast_arena = { nullptr };    // AST and source, never release this
+static Arena g_temp_arena = { nullptr };   // runtime temps, released back to a marked point
+static Arena g_value_arena = { nullptr };  // copies owned, recycled through g_free
+static ArenaBlock *g_spare = nullptr;      // released temp blocks, reused before malloc
+static void *g_free[64];                   // free value chunks, indexed by log2 of chunk size
 
 static void alloc_guard_fail(size_t size) {
     try_depth = 0;

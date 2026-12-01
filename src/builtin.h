@@ -64,7 +64,7 @@ static const Builtin builtin_table[] = {
     { "_sleep",             1, builtin_sleep },
     { "_exec",              7, builtin_exec },
     { "_spawn_thread",      2, builtin_thread_spawn },
-    { "_join_threads",      1, builtin_thread_join },
+    { "_join_thread",       1, builtin_thread_join },
     { "_join_all",          0, builtin_thread_join_all }
     
 };

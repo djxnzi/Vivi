@@ -18,7 +18,7 @@ wait_all := () {
 }
 
 // Blocks until "this" specific thread finishes
-thread_join := () {
+#method thread_join := () {
     if self.joined return
     _join_thread(self.id)
     self.joined = true
