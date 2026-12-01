@@ -1,3 +1,8 @@
+#include <thread>
+#include <mutex>
+#include <vector>
+#include <map>
+
 static void register_builtins(Env *env) {
     for (const Builtin &b : builtin_table) {
         ObjFn *fn = (ObjFn*)arena_alloc(sizeof(ObjFn));
@@ -455,4 +460,77 @@ static Value builtin_sleep(ObjFn *fn, Value *args) {
         (long)((secs - (time_t)secs) * 1e9)
     };
     return make_int(nanosleep(&ts, nullptr));
+}
+
+static std::mutex g_env_mutex;
+static std::map<int, std::thread> g_running_threads;
+static std::mutex g_thread_launch_mutex;
+static int g_next_thread_id = 1;
+
+static Value builtin_thread_spawn(ObjFn *fn, Value *args) {
+    if (args[0].type != ValueType::Fn || args[1].type != ValueType::Array) {
+        return builtin_error(fn);
+    }
+
+    ObjFn *target_fn = (ObjFn*)args[0].as.obj;
+    ObjArray *target_args = (ObjArray*)args[1].as.obj;
+    int arg_count = target_args->count;
+
+    // copy le args so the thread owns them
+    Value *thread_args = (Value*)malloc(sizeof(Value) * arg_count);
+    for (int i = 0; i < arg_count; i++) {
+        thread_args[i] = value_copy(target_args->items[i]);
+    }
+
+    // Refcount closure so it lives long enough
+    Env *closure_env = target_fn->closure;
+    if (closure_env) closure_env->refcount++;
+
+    std::lock_guard<std::mutex> lock(g_thread_launch_mutex);
+    int thread_id = g_next_thread_id++;
+    g_running_threads.emplace(thread_id, std::thread([target_fn, thread_args, arg_count, closure_env]() {
+        // GIL lock the interpreter!!! importnat.
+        std::lock_guard<std::mutex> g_env_lock(g_env_mutex);
+
+        Env *saved_env = global_env;
+        global_env = env_new(closure_env);
+
+        Value result = call_function(target_fn, thread_args, arg_count, nullptr, 0, 0);
+
+        env_release(global_env);
+        global_env = saved_env;
+
+        value_drop(result);
+
+        for (int i = 0; i < arg_count; i++) value_drop(thread_args[i]);
+        free(thread_args);
+        env_release(closure_env);
+    }));
+
+    return make_int(thread_id);
+}
+
+static Value builtin_thread_join(ObjFn *fn, Value *args) {
+    if (args[0].type != ValueType::Int) return builtin_error(fn);
+    
+    int thread_id = (int)args[0].as.i;
+    std::lock_guard<std::mutex> lock(g_thread_launch_mutex);
+    
+    auto it = g_running_threads.find(thread_id);
+    if (it != g_running_threads.end()) {
+        if (it->second.joinable()) it->second.join();
+        g_running_threads.erase(it);
+    }
+    return make_null();
+}
+
+// joins all can't explain it much more than that.
+static Value builtin_thread_join_all(ObjFn *fn, Value *args) {
+    (void)fn; (void)args;
+    std::lock_guard<std::mutex> lock(g_thread_launch_mutex);
+    for (auto &pair : g_running_threads) {
+        if (pair.second.joinable()) pair.second.join();
+    }
+    g_running_threads.clear();
+    return make_null();
 }

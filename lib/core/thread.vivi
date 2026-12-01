@@ -1,0 +1,25 @@
+// thread.vivi
+// multithreading in vivi
+
+struct Thread := {
+    i32 id,
+    bool joined: false
+}
+
+// Spawns a thread, returns the thread id.
+thread_spawn := (fn, args) {
+    id := _spawn_thread(fn, args)
+    return Thread(id)
+}
+
+// Blocks until all spawned threads finish
+wait_all := () {
+    _join_all()
+}
+
+// Blocks until "this" specific thread finishes
+thread_join := () {
+    if self.joined return
+    _join_thread(self.id)
+    self.joined = true
+}

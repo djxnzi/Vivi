@@ -1,0 +1,45 @@
+#import "core/thread"
+#import "core/strings"
+
+slow_worker := (string name, i32 limit) {
+    for i := 1; i <= limit; i++ {
+        println(name ~ " counting: " ~ i)
+        // sum fake work to make it take a moment
+        j := 0
+        while j < 5000000 { j++ } 
+    }
+    println(name ~ " DONE!")
+}
+
+test_threads := () {
+    println("Starting Thread Test")
+    
+    // Spawn them.
+    t1 := thread_spawn(slow_worker, ["Thread 1", 10]) // Big task
+    t2 := thread_spawn(slow_worker, ["Thread 2", 3])  // Small task
+    t3 := thread_spawn(slow_worker, ["Thread 3", 2])  // Small task
+
+    println("Main: Spawned all threads.")
+
+    // Let's join t2 and t3 first
+    println("Main: Waiting for Thread 2...")
+    t2.thread_join()
+    println("Main: Thread 2 is finished.")
+
+    // t1 is still running!
+    println("Main: Doing some main thread work while t1 finishes...")
+    for i in 1..3 {
+        println("Main working...")
+    }
+
+    println("Main: Waiting for Thread 1...")
+    t1.thread_join()
+    println("Main: Thread 1 is finished.")
+    
+    // t3 should already be done by now, so this will return instantly
+    t3.thread_join()
+
+    println("Test Complete")
+}
+
+test_threads()
