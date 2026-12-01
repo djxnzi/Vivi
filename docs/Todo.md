@@ -68,9 +68,6 @@ b := [1, 2, 3]
 c := a + b // [2, 3, 3]
 ```
 
-### Structural equality checks
-Identical structs/arrays don't match. Currently values_equal returns false in values.c.
-
 ### `copies` keyword
 The `copies` keyword is used to copy and extend, kind of like a constructor.
 ```
@@ -89,21 +86,6 @@ struct Vec3 copies Vec2 {
 ### Targeted break/continue
 Jai flavored `break i; continue j;`
 
-### Typed enums
-```
-i32 enum Names {
-    Tom,
-    Dick,
-    Harry
-}
-
-u32 enum UnsignedNames {
-    Tom,
-    Dick,
-    Harry
-}
-```
-
 ### Defer blocks - also fix environment capture
 Top level defers have no scope, that means imports can't defer.
 ```
@@ -114,37 +96,10 @@ defer {
 
 ## Meta
 
-### File-level top level locals
-Per file top level locals. Modules with top level local definitions don't bleed out past the #import.
-```
-eg, test.vivi:
-local v := 0
-
-main.vivi
-#import "test.vivi"
-v := "hi"
-```
-This addition means no conflict on v because v was discarded after it passed outside of test.vivi
-
-### Pass varargs around
-Pass varargs (`argv`) into other functions, ie `print(argv)` from inside another function. Right now they just get dropped between calls. Should be an easy fix.
-
-### Fix hoisting & import depth
-Hoisting is root script and stdlib only right now. There's no recursion into imports, so any normal program with multiple files is buggy right now. Top level code on imports also needs to fire during import as well and filter into the final AST as expected.
-
-### Fix type width signing
-This one is just a hasn't been implemented yet thing. Declaration assigns the proper width, but nothing checks for it properly on conversion so we get weird stuff like ``w == u8 and w == i64`` equaling true. Truncation is also broken because that also doesn't check for widths, so casting and width checking is fake right now.
-
 ### Proctime/Runtime reflection
 Reflection functions live in `lib/core/reflection.vivi`, with an env accessor for #proctime scoping.
 
 `emit()` and `eval()` mutate the running program, but it also needs things like `type_of()`, `type_name()`, `decls_of()` etc. Full reflection suite isn't sketched. It should be extremely powerful with `#inline` and `#ffi` for auto binding and code gen.
-
-### Method chaining
-Might already work, I forget if I added any depth limit on the check.
-```
-y := x.method1.method2
-```
 
 ### `using` keyword
 Strips a namespace for the scope it appears in. Usable everywhere. Top level, inside function headers, inside functions, inside loops, inside a defer, etc.
@@ -209,11 +164,11 @@ If an `ext` can't be bound, that's a fatal proctime error, like a missing .so in
 ### CLI restructuring
 ```
 vivi                                // no args enters REPL
-vivi version                        // Prints Vivi info
+vivi -v                             // Prints Vivi info
 vivi <target>                       // File path or . fires the interpreter
+vivi <target> -lex                  // Prints the lexer
+vivi <target> -ast                  // Prints the AST
 vivi build <target>                 // build a native binary from the bytecode IR
-vivi lexer <target>                 // Prints the lexer
-vivi ast <target>                   // Prints the AST
 ```
 
 ### Bytecode to Binary compilation
