@@ -18,4 +18,5 @@ static bool names_struct(const char *name, int len);
 static bool label_matches(AstNode *label, Value scrutinee, AstNode *expect);
 static AstNode **struct_decls = nullptr;
 static int struct_decl_count = 0, struct_decl_capacity = 0;
+static bool is_struct_body(AstNode *decl);
 static bool enum_fields(AstNode *decl, ObjStruct *s);

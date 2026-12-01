@@ -143,10 +143,26 @@ static bool label_matches(AstNode *label, Value scrutinee, AstNode *expect) {
     return values_equal(eval_expected(label, expect), scrutinee);
 }
 
+static bool is_struct_body(AstNode *decl) {
+    if (decl->type_tok == TOK_FLAGS || decl->type_tok == TOK_ENUM) return false;
+    if (decl->has_type_annotation && is_ident(decl->type_annotation, "enum")) return false;
+    if (decl->has_type_annotation && is_ident(decl->type_annotation, "struct")) return true;
+    AstNode *lit = decl->value;
+    for (int i = 0; i < lit->count; i++) {
+        if (lit->fields[i]->type_expr) return true;
+    }
+    return false;
+}
+
 // Enumerated structs
 static bool enum_fields(AstNode *decl, ObjStruct *s) {
     AstNode *lit = decl->value;
     bool flags = (decl->type_tok == TOK_FLAGS);
+    if (is_struct_body(decl)) {
+        s->type_name = decl->name;
+        s->type_name_len = decl->len;
+        return true;
+    }
 
     bool enum_body = flags || decl->type_tok == TOK_ENUM || (decl->has_type_annotation && is_ident(decl->type_annotation, "enum"));
     for (int i = 0; i < lit->count; i++) {

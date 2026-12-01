@@ -360,7 +360,9 @@ static AstNode* exec_stmt(AstNode *node) {
             } else if (is_ext_annotation(type_annotation)) {
                 v = make_ext_asset(node->value);
             } else {
-                if (node->value->type == STRUCT_LIT) node->value->type_tok = node->type_tok == TOK_FLAGS ? TOK_FLAGS : TOK_ENUM;
+                if (node->value->type == STRUCT_LIT && !is_struct_body(node)) {
+                    node->value->type_tok = node->type_tok == TOK_FLAGS ? TOK_FLAGS : TOK_ENUM;
+                }
                 v = eval_expected(node->value, type_annotation);
             }
 
