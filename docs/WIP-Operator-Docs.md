@@ -26,28 +26,25 @@ Below is a table with most operators available in Vivi. For example usage, `(foo
 
 ## Basic Operators
 
-| Operator | Function    | Example usage | Additional notes |
-|----------|-------------|---------------|------------------|
-| `in`     | Placeholder | Placeholder   | Placeholder      |
-| `not`    | Placeholder | Placeholder   | Placeholder      |
-| `!`      | Placeholder | Placeholder   | Placeholder      |
-| `and`    | Placeholder | Placeholder   | Placeholder      |
-| `&&`     | Placeholder | Placeholder   | Placeholder      |
-| `or`     | Placeholder | Placeholder   | Placeholder      |
-| `\|\|`   | Placeholder | Placeholder   | Placeholder      |
+| Operator | Function                        | Example usage          | Additional notes    |
+|----------|---------------------------------|------------------------|---------------------|
+| `in`     | Checks if a value is in a list. | `<variable> in <list>` | -                   |
+| `not`    | Inverts a boolean.              | Placeholder            | Alternative: `!`    |
+| `and`    | Placeholder                     | Placeholder            | Alternative: `&&`   |
+| `or`     | Placeholder                     | Placeholder            | Alternative: `\|\|` |
 
 
 ## Comparison
 
-| Operator | Function            | Example usage           | Additional notes                                         |
-|----------|---------------------|-------------------------|----------------------------------------------------------|
-| `!=`     | Placeholder         | Placeholder             | Placeholder                                              |
-| `==`     | Placeholder         | Placeholder             | Placeholder                                              |
-| `<`      | Placeholder         | Placeholder             | Placeholder                                              |
-| `<=`     | Placeholder         | Placeholder             | Placeholder                                              |
-| `>`      | Placeholder         | Placeholder             | Placeholder                                              |
-| `>=`     | Placeholder         | Placeholder             | Placeholder                                              |
-| `? :`    | Ternary Conditional | `<foo> ? <bar> : <bat>` | Returns `<bar>` if `<foo>` is true and `<bat>` if false. |
+| Operator | Function            | Example usage           | Additional notes                                                                        |
+|----------|---------------------|-------------------------|-----------------------------------------------------------------------------------------|
+| `==`     | Equals              | `<foo> == <bar>`        | Returns `true` if the values are equal, and `false` otherwise. Not limited to booleans. |
+| `!=`     | Not Equals          | `<foo> != <bar>`        | Functionally equivalent to running the above through a NOT gate.                        |
+| `<`      | Placeholder         | Placeholder             | Placeholder                                                                             |
+| `<=`     | Placeholder         | Placeholder             | Placeholder                                                                             |
+| `>`      | Placeholder         | Placeholder             | Placeholder                                                                             |
+| `>=`     | Placeholder         | Placeholder             | Placeholder                                                                             |
+| `? :`    | Ternary Conditional | `<foo> ? <bar> : <bat>` | Returns `<bar>` if `<foo>` is `true` and `<bat>` if `false`.                            |
 
 
 ## Math
