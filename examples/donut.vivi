@@ -4,13 +4,12 @@
 #import "core/sys"
 #import "core/io"
 
-// ---- knobs ----
+// knobs
 ISTEP := 0.05     // sweep around the ring: smaller = fewer holes, slower
 JSTEP := 0.12     // around the tube: 0.07 was oversampled
 ASTEP := 0.0704   // rotation per frame
 BSTEP := 0.0352
 SECONDS := 10
-// ---------------
 
 ESCAPE_SEQ := "" ~ rune(27)
 W := 80
