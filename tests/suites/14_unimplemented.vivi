@@ -6,14 +6,6 @@ suite_14_unimplemented :: () {
     if !suite_begin("14 Unimplemented Features Baseline (non-blocking)") return
 
     // Tier 0
-    expect_todo("escapes_ansi_hex_octal", "
-println(i32(\"\\e\"), \"\\x41\", \"\\065\")
-", "27 A 5")
-
-    expect_todo("hex_literals", "
-println(0x10, 0xA, 0xFF)
-", "16 10 255")
-
     expect_todo("monotonic_clock", "
 t1 := monotonic()
 sleep(0.01)

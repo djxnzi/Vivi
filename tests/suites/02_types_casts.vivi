@@ -39,6 +39,10 @@ int n := \"42\"
 println(x == i32, f == f32, myint == i32, myint(\"42\"), n, n == i32)
 ", "true true true 42 42 true")
 
+    expect_ok("base_vivi_int_float_alias_identity", "
+println(int == i32, float == f32)
+", "true true")
+
     expect_err("redecl_prealiased_int", "
 int := i32
 ", 1, "Can't redeclare 'int'")

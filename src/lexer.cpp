@@ -16,6 +16,7 @@ static Token make_token(Lexer *lx, TokenType type, const char *start, int len, b
     t.line = lx->tok_line;
     t.col = lx->tok_col;
     t.preceded_nl = preceded_nl;
+    t.has_interp = false;
     return t;
 }
 
@@ -69,6 +70,8 @@ static bool match_word(Lexer *lx, const char *word) {
 // Escaped Lit
 static Token lex_quoted_literal(Lexer *lx, const char *start, char quote, TokenType tok_type, bool preceded_nl) {
     int start_line = lx->line;
+    bool has_interp = false;
+
     while (!is_at_end(lx) && peek(lx) != quote && (quote == '"' || peek(lx) != '\n')) {
         if (peek(lx) == '\\') {
             advance(lx);
@@ -102,18 +105,36 @@ static Token lex_quoted_literal(Lexer *lx, const char *start, char quote, TokenT
             if (esc == 'n')       decoded[out_len++] = '\n';
             else if (esc == 't')  decoded[out_len++] = '\t';
             else if (esc == 'r')  decoded[out_len++] = '\r';
+            else if (esc == 'e')  decoded[out_len++] = '\x1b';
             else if (esc == '\\') decoded[out_len++] = '\\';
             else if (esc == quote) decoded[out_len++] = quote;
-            else                  decoded[out_len++] = esc;
+            else if (esc == 'x' && i + 2 < raw_len
+                     && isxdigit((unsigned char)raw_start[i + 1])
+                     && isxdigit((unsigned char)raw_start[i + 2])) {
+                char hex[3] = { raw_start[i + 1], raw_start[i + 2], '\0' };
+                decoded[out_len++] = (char)strtol(hex, nullptr, 16);
+                i += 2;
+            } else if (esc == '0') {
+                int val = 0;
+                for (int d = 0; d < 2 && i + 1 < raw_len && raw_start[i + 1] >= '0' && raw_start[i + 1] <= '7'; d++) {
+                    val = val * 8 + (raw_start[++i] - '0');
+                }
+                decoded[out_len++] = (char)val;
+            } else {
+                decoded[out_len++] = esc;
+            }
         } else if (ch == '{' && quote == '"' && depth++ == 0) {
             decoded[out_len++] = '\x01';
+            has_interp = true;
         } else if (ch == '}' && quote == '"' && depth > 0 && --depth == 0) {
             decoded[out_len++] = '\x02';
         } else {
             decoded[out_len++] = ch;
         }
     }
-    return make_token(lx, tok_type, decoded, out_len, preceded_nl);
+    Token t = make_token(lx, tok_type, decoded, out_len, preceded_nl);
+    t.has_interp = has_interp;
+    return t;
 }
 
 // Tokenizer
@@ -137,6 +158,14 @@ Token next_token(Lexer *lx) {
 
     // Numeric lits
     if (isdigit((unsigned char)c)) {
+        if (c == '0' && (peek(lx) == 'x' || peek(lx) == 'X') && isxdigit((unsigned char)peek_next(lx))) {
+            advance(lx);
+            while (isxdigit((unsigned char)peek(lx))) advance(lx);
+            int len = (int)(lx->cur - start);
+            Token t = make_token(lx, TOK_INT_LIT, start, len, preceded_nl);
+            t.int_val = (long)strtoul(start + 2, nullptr, 16);
+            return t;
+        }
         bool is_float = false;
         while (isdigit((unsigned char)peek(lx))) advance(lx);
         if (peek(lx) == '.' && peek_next(lx) != '.' && isdigit((unsigned char)peek_next(lx))) {

@@ -55,4 +55,5 @@ struct Token {
         long   int_val;
         double float_val;
     };
+    bool has_interp;
 };

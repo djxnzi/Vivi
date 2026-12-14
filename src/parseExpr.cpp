@@ -14,11 +14,7 @@ static AstNode* parse_primary(Parser *p) {
         return make_float_lit(p->previous.float_val, line, col);
     }
     if (match(p, TOK_STR_LIT)) {
-        bool has_brace = false;
-        for (int k = 0; k < p->previous.len; k++) {
-            if (p->previous.start[k] == '\x01') { has_brace = true; break; }
-        }
-        if (has_brace) {
+        if (p->previous.has_interp) {
             return parse_interpolated_string(p->previous.start, p->previous.len, line, col);
         }
         if (p->previous.len == 1) {
