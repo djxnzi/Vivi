@@ -298,10 +298,14 @@ static Value builtin_traceback(ObjFn *fn, Value *args) {
     return make_str(owned, (int)size);
 }
 
-static Value builtin_timestamp(ObjFn *fn, Value *args) {
-    (void)fn; (void)args;
+static Value builtin_clock(ObjFn *fn, Value *args) {
+    if (args[0].type != ValueType::Int) return builtin_error(fn);
+    clockid_t id;
+    if (args[0].as.i == 0)      id = CLOCK_REALTIME;
+    else if (args[0].as.i == 1) id = CLOCK_MONOTONIC;
+    else return builtin_error(fn);
     struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
+    clock_gettime(id, &ts);
     return make_float((double)ts.tv_sec + (double)ts.tv_nsec / 1e9);
 }
 

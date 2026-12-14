@@ -558,7 +558,7 @@ base_lib :: () {
     print("print", "no", "newline")
     println("")
     println("println", 1, 2.5, true)
-    println("timestamp:", timestamp() > 0)
+    println("timestamp:", clock(.TIMESTAMP) > 0)
     println("rand:", rand() >= 0)
     println("hash(\"banana\"):", hash("banana"))
     printf("printf: coords:(%d, %d)\n", 42, 69)

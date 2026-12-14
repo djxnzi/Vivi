@@ -79,6 +79,25 @@ println(t.len())
 println(getMonth(dateTime(0)[1]))
 ", "January")
 
+    expect_ok("core_time_clock_modes", "
+#import \"core/time\"
+t1 := clock(.MONOTONIC)
+sleep(0.01)
+t2 := clock()
+ts := clock(.TIMESTAMP)
+d := dt()
+println(t2 > t1, ts > 1000000000, program_start > 0, d >= 0)
+", "true true true true")
+
+    expect_ok("core_time_namespaced_clock_selector", "
+#import \"core/time\" as tm
+t1 := tm.clock(.MONOTONIC)
+sleep(0.01)
+t2 := tm.clock()
+ts := tm.clock(.TIMESTAMP)
+println(t2 > t1, ts > 1000000000)
+", "true true")
+
     expect_cli("cli_version", "-v", 0, "Vivi is v")
     expect_cli("cli_no_args_usage", "", 0, "Usage:")
 

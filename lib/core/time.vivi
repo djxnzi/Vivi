@@ -1,14 +1,23 @@
-program_start :: timestamp()
+Clock :: {
+    TIMESTAMP,
+    MONOTONIC
+}
+
+clock := (Clock mode := .MONOTONIC) {
+    return _clock(mode)
+}
+
+program_start :: _clock(Clock.MONOTONIC)
 last_time := program_start
 
 now := () {
-    return i32(timestamp())
+    return i32(clock(.TIMESTAMP))
 }
 
-dt := (c := now()) {
-    dt := (c - last_time) * 1000
+dt := (c := clock(.MONOTONIC)) {
+    d := (c - last_time) * 1000
     last_time = c
-    return dt
+    return d
 }
 
 dateTime := (c := i64(now()), base_offset := i64(0)) {

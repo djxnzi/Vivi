@@ -212,10 +212,14 @@ static Value eval_expr(AstNode *node) {
                         return make_null();
                     }
                     ObjFn *fn = (ObjFn*)field->as.obj;
+                    FnShape shape = get_fn_shape(fn->decl);
                     Value *arg_values = nullptr;
                     if (node->arg_count > 0) {
                         arg_values = (Value*)arena_alloc(sizeof(Value) * node->arg_count);
-                        for (int j = 0; j < node->arg_count; j++) arg_values[j] = eval_expr(node->args[j]);
+                        for (int j = 0; j < node->arg_count; j++) {
+                            AstNode *ptype = (j < shape.param_count) ? shape.params[j]->type_expr : nullptr;
+                            arg_values[j] = eval_expected(node->args[j], ptype, fn->closure);
+                        }
                     }
                     return call_function(fn, arg_values, node->arg_count, &obj, node->line, node->col);
                 }
@@ -292,7 +296,7 @@ static Value eval_expr(AstNode *node) {
                     Value *slot = resolve_place(arg);
                     arg_values[w++] = slot ? make_int((long)slot) : make_null();
                 } else {
-                    arg_values[w++] = eval_expected(arg, ptype);
+                    arg_values[w++] = eval_expected(arg, ptype, fn->closure);
                 }
             }
 
@@ -652,24 +656,25 @@ static bool is_flagged(AstNode *param) {
     return s->type_name_len == 6 && strncmp(s->type_name, "#flags", 6) == 0;
 }
 
-static Value eval_expected(AstNode *expr, AstNode *type) {
+static Value eval_expected(AstNode *expr, AstNode *type, Env *fallback_env) {
     if (expr->type == BINARY && expr->op == TOK_PIPE
         && expr->right->type == FIELD_ACCESS && !expr->right->object) {
-        Value l = eval_expected(expr->left, type);
-        Value r = eval_expected(expr->right, type);
-        if (l.type == ValueType::Int && r.type == ValueType::Int)
+        Value l = eval_expected(expr->left, type, fallback_env);
+        Value r = eval_expected(expr->right, type, fallback_env);
+        if (l.type == ValueType::Int && r.type == ValueType::Int) {
             return with_type(make_int(l.as.i | r.as.i), l.ty ? l.ty : r.ty);
+        }
         return l.type != ValueType::Null ? l : r;
     }
     if (expr->type != FIELD_ACCESS || expr->object) return eval_expr(expr);
 
     current_line = expr->line;
     current_col = expr->col;
-    
-    Value t;
 
-    if (!type || (type->type != IDENT && type->type != PARAM) || !env_get(global_env, type->name, type->len, &t)
-        || t.type != ValueType::Struct) {
+    Value t;
+    Env *type_env = fallback_env ? fallback_env : global_env;
+
+    if (!type || (type->type != IDENT && type->type != PARAM) || !env_get(type_env, type->name, type->len, &t) || t.type != ValueType::Struct) {
         Value *slot = selector_search(expr);
         return slot ? *slot : make_null();
     }
@@ -746,7 +751,7 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
         if (not_null) {
             pv = arg_values[i];
         } else if (param->value) {
-            pv = eval_expr(param->value);
+            pv = eval_expected(param->value, param->type_expr);
         } else if (i < arg_count) {
             pv = arg_values[i];
         } else if (is_flagged(param)) {

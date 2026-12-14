@@ -1,11 +1,12 @@
 // Made by Xansidev - github.com/XansiOnGit
 #import "core/math"
+#import "core/time"
 
 // each work function takes a size and returns how many "operations" it did
 bench := (string name, n, work) {
-    t0 := timestamp()
+    t0 := clock(.MONOTONIC)
     ops := work(n)
-    secs := timestamp() - t0
+    secs := clock(.MONOTONIC) - t0
     rate := secs > 0 ? ops / secs : 0
     println(name, "| ops:", ops, "| secs:", secs, "| ops/sec:", rate)
     return secs

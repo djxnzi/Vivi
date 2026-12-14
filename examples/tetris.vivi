@@ -12,6 +12,7 @@
 #import "core/sys"
 #import "core/strings"
 #import "core/memory"
+#import "core/time"
 
 W := 10
 H := 20
@@ -341,7 +342,7 @@ handle_key := (k) {
 }
 
 main := () {
-    seed(timestamp())
+    seed(clock(.TIMESTAMP))
     setup()
     init_board()
     nt = abs(rand()) % 7
@@ -357,7 +358,7 @@ main := () {
     _poke_n(ts, 0, 8)
     _poke_n(ts + 8, 50000000, 8)
 
-    last := timestamp()
+    last := clock(.MONOTONIC)
     start := last
     while !over {
         // read pending keys, at most MAX_KEYS per frame
@@ -377,7 +378,7 @@ main := () {
 
         // gravity gets faster every 10 lines, floor at 0.08s
         delay := max(0.08, 0.5 - 0.04 * (lines / 10))
-        now_t := _timestamp()
+        now_t := clock(.MONOTONIC)
         if now_t - last >= delay {
             last = now_t
             if !try_move(0, 1) { land() }
