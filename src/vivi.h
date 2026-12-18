@@ -57,7 +57,7 @@ inline std::string default_lib_dir() {
 
 // Vivi forward decl
 struct Vivi {
-    const char* version = "0.5.0-alpha";
+    const char* version = "0.5.1-alpha";
     std::string root_dir;
     std::string lib_dir = default_lib_dir();
     const bool exit_code_debug = false;
@@ -67,7 +67,7 @@ struct Vivi {
     void seed(unsigned int s);
     termios startup_tty;
     bool tty_saved = false;
-    void restore_tty();
+    void restore_tty(bool abnormal = false);
 };
 inline Vivi vivi;
 

@@ -208,10 +208,35 @@ void Vivi::seed(unsigned int s) {
     srand(s);
 }
 
-void Vivi::restore_tty() {
+void Vivi::restore_tty(bool abnormal) {
     if (!tty_saved) return;
-    tcsetattr(0, TCSANOW, &startup_tty);
-    write(0, "\x1b[?25h", 6);
+
+    termios cur;
+    bool raw = tcgetattr(0, &cur) == 0 &&
+        (cur.c_iflag != startup_tty.c_iflag ||
+         cur.c_oflag != startup_tty.c_oflag ||
+         cur.c_cflag != startup_tty.c_cflag ||
+         cur.c_lflag != startup_tty.c_lflag ||
+         cur.c_cc[VMIN] != startup_tty.c_cc[VMIN] ||
+         cur.c_cc[VTIME] != startup_tty.c_cc[VTIME]);
+
+    int out = isatty(1) ? 1 : (isatty(2) ? 2 : 0);
+
+    if (raw) {
+        static const char full_reset[] =
+            "\x1b[?1000l\x1b[?1002l\x1b[?1003l"
+            "\x1b[?1006l\x1b[?1015l\x1b[?1016l"
+            "\x1b[?1004l\x1b[?2004l\x1b[?2026l"
+            "\x1b[?1049l\x1b[?1l\x1b>\x1b[?25h\x1b[0m";
+        tcsetattr(0, TCSANOW, &startup_tty);
+        tcflush(0, TCIFLUSH);
+        write(out, full_reset, sizeof(full_reset) - 1);
+    } else if (abnormal) {
+        static const char light_reset[] =
+            "\x1b[?1000l\x1b[?1002l\x1b[?1003l"
+            "\x1b[?1006l\x1b[?1004l\x1b[?25h\x1b[0m";
+        write(out, light_reset, sizeof(light_reset) - 1);
+    }
 }
 
 
@@ -221,9 +246,15 @@ void Vivi::run(int argc, char* argv[]) {
     if (tcgetattr(0, &startup_tty) == 0) {
         tty_saved = true;
         atexit([] { vivi.restore_tty(); });
-        auto on_signal = [](int sig) { vivi.restore_tty(); signal(sig, SIG_DFL); raise(sig); };
+        auto on_signal = [](int sig) {
+            vivi.restore_tty(true);
+            signal(sig, SIG_DFL);
+            raise(sig);
+        };
         signal(SIGINT, on_signal);
         signal(SIGTERM, on_signal);
+        signal(SIGQUIT, on_signal);
+        signal(SIGHUP, on_signal);
     }
 
     root_dir = fs::canonical("/proc/self/exe").parent_path().string();
