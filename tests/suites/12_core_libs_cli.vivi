@@ -55,12 +55,48 @@ println(ex, lines.len(), lines[0], lines[1], rc, out, fc, pc)
 println(sys.is_dir(\"/tmp\"), sys.abs_dir(\"/tmp/../tmp/.\"))
 ", "true 2 line1 line2 0 hello 0 0\ntrue /tmp")
 
+    expect_ok("io_vivi_missing_local_memory_import", "
+#import \"core/io\"
+#import \"core/sys\"
+println(sys.is_dir(\"/tmp\"))
+", "true")
+
     expect_ok("core_time", "
 #import \"core/time\"
 dt0 := dateTime(0)
 t1 := getTime(3661, 0, false)
 println(dt0, getDay(1, 1, 1970), getYear(2026), t1[0], t1[1], t1[2], t1[3])
 ", "[1, 1, 1970] Thursday 2026 1 1 1 AM")
+
+    expect_ok("time_vivi_getTime_default_zulu", "
+#import \"core/time\"
+t := getTime()
+println(t.len())
+", "4")
+
+    expect_ok("time_vivi_getMonth_1based_default", "
+#import \"core/time\"
+println(getMonth(dateTime(0)[1]))
+", "January")
+
+    expect_ok("core_time_clock_modes", "
+#import \"core/time\"
+t1 := clock(.MONOTONIC)
+sleep(0.01)
+t2 := clock()
+ts := clock(.TIMESTAMP)
+d := dt()
+println(t2 > t1, ts > 1000000000, program_start > 0, d >= 0)
+", "true true true true")
+
+    expect_ok("core_time_namespaced_clock_selector", "
+#import \"core/time\" as tm
+t1 := tm.clock(.MONOTONIC)
+sleep(0.01)
+t2 := tm.clock()
+ts := tm.clock(.TIMESTAMP)
+println(t2 > t1, ts > 1000000000)
+", "true true")
 
     expect_cli("cli_version", "-v", 0, "Vivi is v")
     expect_cli("cli_no_args_usage", "", 0, "Usage:")

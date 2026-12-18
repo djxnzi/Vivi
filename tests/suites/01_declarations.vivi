@@ -64,6 +64,14 @@ d = 7
 println(a == u32, b == u32, d, e)
 ", "true true 7 null")
 
+    expect_ok("proctime_mass_type_block_immut", "
+u32 \{
+    a := 1
+    C :: 3
+\}
+println(a, C, C == u32)
+", "1 3 true")
+
     expect_ok("mut_shadowing_and_self_recursion", "
 x := 1
 f := (n) \{

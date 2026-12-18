@@ -15,6 +15,18 @@ t := [\"a\": 10, 'b': 20]
 println(t['a'], t[\"b\"])
 ", "10 20")
 
+    expect_ok("eval_array_lit_keyed_count", "
+t := [\"key\": [10, 20], 4, 5]
+println(t[0], t[\"key\"][0])
+", "4 10")
+
+    expect_ok("for_kv_single_char_rune_and_int_keys", "
+t := [\"b\": 2, 10: 99, 3]
+out := \"\"
+for k, v in t \{ out ~= \"\{k\}=\{v\} \" \}
+println(out)
+", "b=2 10=99 0=3")
+
     expect_ok("sized_arrays_and_deep_copy_fill", "
 i32[3] empty_a
 i32[3] filled := 7

@@ -106,5 +106,17 @@ if x == \{
 println(res)
 ", "two")
 
+    expect_ok("switch_multiline_selector_labels", "
+Color :: \{ Red, Green, Blue \}
+Color c := .Green
+res := \"\"
+if c == \{
+    .Red:   res = \"r\"
+    .Green: res = \"g\"
+    default: res = \"d\"
+\}
+println(res)
+", "g")
+
     suite_end()
 }

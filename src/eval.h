@@ -11,7 +11,7 @@ static Value eval_expr(AstNode *node);
 static Value eval_block_as_expr(AstNode *block);
 static Value* selector_search(AstNode *expr);
 static bool is_flagged(AstNode *param);
-static Value eval_expected(AstNode *expr, AstNode *type);
+static Value eval_expected(AstNode *expr, AstNode *type, Env *fallback_env = nullptr);
 static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *self = nullptr, int call_line = 0, int call_col = 0, Value *out_self = nullptr);
 static Value call_method(ObjFn *fn, AstNode *receiver_expr, Value obj, Value *arg_values, int arg_count, int line, int col);
 

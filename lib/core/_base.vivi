@@ -53,7 +53,6 @@ cast := (*v, type, mode := "") {
 
 // Wrappers
 
-timestamp := () { return _timestamp() }
 traceback := () { return _traceback() }
 seed := (i32 n) { _seed(n) }
 rand := () { return _rand() }
