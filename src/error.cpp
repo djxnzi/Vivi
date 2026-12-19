@@ -494,6 +494,7 @@ void print_err(const char* code, ...) {
         if (will_exit) {
             if (stdout_open_line) fputc('\n', stdout);
             fflush(stdout);
+            vivi.restore_tty(true);
             write_error(stderr, heap, n, code, hint);
         }
 

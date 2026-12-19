@@ -199,6 +199,7 @@
         _mask := malloc(8)
         if _mask == null { return }
 
+        _poke_n(_mask, 134217728, 8)
         _exec(.SYS_CLOSE, sys.sigfd, 0, 0, 0, 0, 0)
         _exec(.SYS_RT_SIGPROCMASK, 1, _mask, 0, 8, 0, 0)
         free(_mask)
