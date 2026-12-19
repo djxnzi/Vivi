@@ -10,9 +10,13 @@
     SYS_DEFAULTS :: {
         SYS_READ: 0,
         SYS_CLOSE: 3,
+        SYS_LSTAT: 6,
         SYS_LSEEK: 8,
         SYS_RT_SIGPROCMASK: 14,
         SYS_IOCTL: 16,
+        SYS_UNLINK: 87,
+        SYS_SYMLINK: 88,
+        SYS_READLINK: 89,
         SYS_SIGNALFD4: 289,
 
         TCGETS: 21505,
@@ -96,7 +100,7 @@
         return code
     }
 
-    #method term_size := (fd := 1) {
+    term_size := (fd := 1) {
         _wbuf := malloc(8)
         for f in [fd, 0, 2] {
             if _exec(.SYS_IOCTL, f, .TIOCGWINSZ, _wbuf, 0, 0, 0) >= 0 {
@@ -112,11 +116,44 @@
         return [sys.cols, sys.rows]
     }
     
-    #method seek := (fd, offset, whence := 0) {
+    seek := (fd, offset, whence := 0) {
         return _exec(.SYS_LSEEK, fd, offset, whence, 0, 0, 0)
     }
 
-    #method tty_raw :: (fd := 0, vmin := 1) {
+    symlink := (target, path) {
+        return _exec(.SYS_SYMLINK, target, path, 0, 0, 0, 0) == 0
+    }
+
+    unlink := (path) {
+        return _exec(.SYS_UNLINK, path, 0, 0, 0, 0, 0) == 0
+    }
+
+    readlink := (path) {
+        buf := malloc(4096)
+        if buf == null { return null }
+        n := _exec(.SYS_READLINK, path, buf, 4096, 0, 0, 0)
+        if n < 0 {
+            free(buf)
+            return null
+        }
+        out := ""
+        for i := 0; i < n; i++ {
+            out ~= rune(_peek(buf + i))
+        }
+        free(buf)
+        return out
+    }
+
+    is_symlink := (path) {
+        st := malloc(144)
+        if st == null { return false }
+        r := _exec(.SYS_LSTAT, path, st, 0, 0, 0, 0)
+        mode := _peek_n(st + 24, 4)
+        free(st)
+        return r >= 0 and (mode & 61440) == 40960
+    }
+
+    tty_raw :: (fd := 0, vmin := 1) {
         _tio := malloc(64)
         
         if !sys.raw {
@@ -147,7 +184,7 @@
         return ret
     }
 
-    #method tty_restore := (fd := 0) {
+    tty_restore := (fd := 0) {
         if !sys.raw { return true }
         sys.raw = false
         
@@ -161,7 +198,7 @@
         return ret
     }
 
-    #method sigwinch_init := () {
+    sigwinch_init := () {
         if sys.sigfd >= 0 { return true }
         _mask := malloc(8)
         if _mask == null { return false }
@@ -179,7 +216,7 @@
         return true
     }
 
-    #method sigwinch_poll := () {
+    sigwinch_poll := () {
         if sys.sigfd < 0 { return false }
         _sibuf := malloc(128)
         if _sibuf == null { return false }
@@ -189,12 +226,12 @@
         free(_sibuf)
         
         if got {
-            sys.term_size()
+            term_size()
         }
         return got
     }
 
-    #method sigwinch_close := () {
+    sigwinch_close := () {
         if sys.sigfd < 0 { return }
         _mask := malloc(8)
         if _mask == null { return }

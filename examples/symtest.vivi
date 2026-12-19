@@ -1,0 +1,116 @@
+// syscall_symtest.vivi
+
+#import "core/sys"
+
+D := "/tmp/vivi_symtest"
+real := D ~ "/real.txt"
+Tally :: { pass: 0, fail: 0 }
+T := Tally()
+
+ok := (name, cond) {
+    if cond {
+        T.pass += 1
+        println("[OK] " ~ name)
+    } else {
+        T.fail += 1
+        println("[FAIL] " ~ name)
+    }
+}
+shell := (cmd) { return capture(cmd) }
+
+println("Testing vivi sys symlink library.")
+println("")
+
+println("Setup")
+run("rm -rf " ~ D)
+run("mkdir -p " ~ D ~ "/sub")
+run("echo hello > " ~ real)
+run("touch " ~ D ~ "/sub/inner")
+println("scratch dir: " ~ D)
+ok("scratch dir exists", shell("test -d " ~ D)[0] == 0)
+
+println("")
+println("--- Create & Inspect ---")
+a := D ~ "/abs"
+println("symlink(real, abs): " ~ string(symlink(real, a)))
+ok("symlink created", is_symlink(a))
+println("readlink(abs): " ~ readlink(a))
+ok("readlink matches target", readlink(a) == real)
+sh := shell("readlink " ~ a)
+println("shell readlink: " ~ sh[1])
+ok("shell agrees on target", sh[1] == (real ~ "\n"))
+ok("shell: test -L", shell("test -L " ~ a)[0] == 0)
+ok("read through link", shell("cat " ~ a)[1] == "hello\n")
+ok("regular file is not a symlink", !is_symlink(real))
+ok("directory is not a symlink", !is_symlink(D ~ "/sub"))
+ok("missing path is not a symlink", !is_symlink(D ~ "/missing"))
+ok("readlink on a file is null", readlink(real) == null)
+ok("readlink on missing is null", readlink(D ~ "/missing") == null)
+
+println("")
+println("--- Relative, Dangling, Dir links ---")
+r := D ~ "/rel"
+symlink("real.txt", r)
+println("readlink(rel): " ~ readlink(r))
+ok("relative target stored as-is", readlink(r) == "real.txt")
+ok("relative link resolves from its dir", shell("cat " ~ r)[1] == "hello\n")
+d := D ~ "/dangling"
+symlink(D ~ "/nope", d)
+println("readlink(dangling): " ~ readlink(d))
+ok("dangling link still a symlink", is_symlink(d))
+ok("dangling link can't be read", shell("cat " ~ d ~ " 2>/dev/null")[0] != 0)
+dl := D ~ "/dirlink"
+symlink(D ~ "/sub", dl)
+ok("dir link reported as a link", is_symlink(dl))
+ok("dir link resolves", shell("test -f " ~ dl ~ "/inner")[0] == 0)
+c1 := D ~ "/c1"
+c2 := D ~ "/c2"
+symlink(a, c1)
+symlink(c1, c2)
+println("readlink(c2): " ~ readlink(c2))
+ok("chain gives one hop only", readlink(c2) == c1)
+ok("chain resolves fully", shell("cat " ~ c2)[1] == "hello\n")
+
+println("")
+println("--- Edge Cases ---")
+ok("symlink onto existing link fails", !symlink(real, a))
+ok("failed symlink changed nothing", readlink(a) == real)
+ok("symlink onto a file fails", !symlink(a, real))
+ok("file intact after failure", shell("cat " ~ real)[1] == "hello\n")
+sp := D ~ "/a b"
+symlink(real, sp)
+ok("path with space", is_symlink(sp) and shell("cat '" ~ sp ~ "'")[1] == "hello\n")
+long := D ~ "/"
+for i := 0; i < 300; i++ { long ~= "x" }
+symlink(long, D ~ "/long")
+println("long target length: " ~ string(_len(readlink(D ~ "/long"))))
+ok("300+ byte target round trips", readlink(D ~ "/long") == long)
+
+println("")
+println("--- Unlink ---")
+println("unlink(abs): " ~ string(unlink(a)))
+ok("link is gone", !is_symlink(a))
+ok("shell agrees it's gone", shell("test -L " ~ a)[0] != 0)
+ok("target survives unlink", shell("test -f " ~ real)[0] == 0)
+ok("unlink twice returns false", !unlink(a))
+ok("unlink missing returns false", !unlink(D ~ "/missing"))
+ok("unlink dangling", unlink(d))
+ok("unlink dir link", unlink(dl))
+ok("dir contents survive", shell("test -f " ~ D ~ "/sub/inner")[0] == 0)
+ok("unlink on a real dir fails", !unlink(D ~ "/sub"))
+
+println("")
+println("--- Stress ---")
+good := true
+for i := 0; i < 200; i++ {
+    p := D ~ "/s" ~ string(i)
+    if !(symlink(real, p) and (readlink(p) == real) and is_symlink(p) and unlink(p)) { good = false }
+}
+ok("200x create/read/check/unlink", good)
+
+run("rm -rf " ~ D)
+println("")
+println(string(T.pass) ~ " passed, " ~ string(T.fail) ~ " failed")
+println("")
+println("finished")
+if T.fail > 0 { exit(1) }

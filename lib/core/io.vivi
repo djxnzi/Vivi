@@ -120,13 +120,9 @@ file_lines := (path) {
     return out
 }
 
-
-
-
-
 // Dir
 
-#method get_cwd := () {
+get_cwd := () {
     _pbuf := malloc(4096)
     ret := _exec(.IO_GETCWD, _pbuf, 4096, 0, 0, 0, 0)
     if ret < 0 { 
@@ -138,7 +134,7 @@ file_lines := (path) {
     return cwd
 }
 
-#method is_dir := (path) {
+is_dir := (path) {
     _sbuf := malloc(256)
     ret := _exec(.IO_STAT, path, _sbuf, 0, 0, 0, 0)
     if ret < 0 { 
@@ -150,7 +146,7 @@ file_lines := (path) {
     return result
 }
 
-#method list_dir := (path) {
+list_dir := (path) {
     _dbuf := malloc(8192)
     fd := _exec(.IO_OPEN, path, 589824, 0, 0, 0, 0)
     if fd < 0 { 
@@ -175,7 +171,7 @@ file_lines := (path) {
     return out
 }
 
-#method expand_path := (path) {
+expand_path := (path) {
     if path == "~" { 
         if sys.home == null {
             sys.home = capture("printf '%s' \"$HOME\"")[1]
@@ -195,7 +191,7 @@ file_lines := (path) {
     return path
 }
 
-#method abs_dir := (path) {
+abs_dir := (path) {
     p := self.expand_path(path)
     if !_has_prefix(p, "/") { p = self.get_cwd() ~ "/" ~ p }
     
@@ -216,10 +212,6 @@ file_lines := (path) {
     if out == "" { return "/" }
     return out
 }
-
-
-
-
 
 // stdin
 
