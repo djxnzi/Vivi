@@ -163,7 +163,7 @@
         _raw = true
     }
         
-        _memcpy(_tio, saved_tty, 64)
+        _memcpy(_tio, _saved_tty, 64)
         iflag := _peek_n(_tio, 4)
         cflag := _peek_n(_tio + 8, 4)
         lflag := _peek_n(_tio + 12, 4)
@@ -195,7 +195,7 @@
     }
 
     sigwinch_init := () {
-        if sigfd >= 0 { return true }
+        if _sigfd >= 0 { return true }
         _mask := malloc(8)
         if _mask == null { return false }
 
@@ -208,17 +208,17 @@
         fd := _exec(.SYS_SIGNALFD4, -1, _mask, 8, 526336, 0, 0)
         free(_mask)
         if fd < 0 { return false }
-        sigfd = fd
+        _sigfd = fd
         return true
     }
 
     sigwinch_poll := () {
-        if sigfd < 0 { return false }
+        if _sigfd < 0 { return false }
         _sibuf := malloc(128)
         if _sibuf == null { return false }
 
         got := false
-        while _exec(.SYS_READ, sigfd, _sibuf, 128, 0, 0, 0) > 0 { got = true }
+        while _exec(.SYS_READ, _sigfd, _sibuf, 128, 0, 0, 0) > 0 { got = true }
         free(_sibuf)
         
         if got {
@@ -228,14 +228,14 @@
     }
 
     sigwinch_close := () {
-        if sigfd < 0 { return }
+        if _sigfd < 0 { return }
         _mask := malloc(8)
         if _mask == null { return }
 
         _poke_n(_mask, 134217728, 8)
-        _exec(.SYS_CLOSE, sigfd, 0, 0, 0, 0, 0)
+        _exec(.SYS_CLOSE, _sigfd, 0, 0, 0, 0, 0)
         _exec(.SYS_RT_SIGPROCMASK, 1, _mask, 0, 8, 0, 0)
         free(_mask)
-        sigfd = -1
+        _sigfd = -1
     }
 }
