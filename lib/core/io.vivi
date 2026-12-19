@@ -5,10 +5,6 @@ fread := (fd, chunk_size) { return _read(fd, chunk_size) }
 fwrite := (fd, str) { return _write(fd, str) }
 fclose := (fd) { return _close(fd) }
 
-
-
-
-
 #scope local {
 
     #import "core/memory"
@@ -56,10 +52,6 @@ fclose := (fd) { return _close(fd) }
         return out
     }
 }
-
-
-
-
 
 // File handling
 
@@ -173,27 +165,27 @@ list_dir := (path) {
 
 expand_path := (path) {
     if path == "~" { 
-        if sys.home == null {
-            sys.home = capture("printf '%s' \"$HOME\"")[1]
+        if home == null {
+            home = capture("printf '%s' \"$HOME\"")[1]
         }
-        return sys.home 
+        return home 
     }
     if _has_prefix(path, "~/") { 
-        if sys.home == null {
-            sys.home = capture("printf '%s' \"$HOME\"")[1]
+        if home == null {
+            home = capture("printf '%s' \"$HOME\"")[1]
         }
         rest := ""
         for i := 1; i < _len(path); i++ {
             rest ~= path.char_at(i)
         }
-        return sys.home ~ rest
+        return home ~ rest
     }
     return path
 }
 
 abs_dir := (path) {
-    p := self.expand_path(path)
-    if !_has_prefix(p, "/") { p = self.get_cwd() ~ "/" ~ p }
+    p := expand_path(path)
+    if !_has_prefix(p, "/") { p = get_cwd() ~ "/" ~ p }
     
     parts := _split_path(p)
     clean_parts := []
