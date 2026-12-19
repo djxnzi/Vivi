@@ -163,22 +163,24 @@ list_dir := (path) {
     return out
 }
 
+_home := null
+
 expand_path := (path) {
     if path == "~" { 
-        if home == null {
-            home = capture("printf '%s' \"$HOME\"")[1]
+        if _home == null {
+            _home = capture("printf '%s' \"$HOME\"")[1]
         }
-        return home 
+        return _home 
     }
     if _has_prefix(path, "~/") { 
-        if home == null {
-            home = capture("printf '%s' \"$HOME\"")[1]
+        if _home == null {
+            _home = capture("printf '%s' \"$HOME\"")[1]
         }
         rest := ""
         for i := 1; i < _len(path); i++ {
             rest ~= path.char_at(i)
         }
-        return home ~ rest
+        return _home ~ rest
     }
     return path
 }
