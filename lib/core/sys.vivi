@@ -185,7 +185,7 @@
     }
 
     tty_restore := (fd := 0) {
-        if !sys.raw { return true }
+        if !raw { return true }
         raw = false
         
         if saved_tty == null { return false }
