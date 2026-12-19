@@ -42,17 +42,13 @@
     }
 
     // wrapper
+    // was litteraly so tired i didn't see this.
 
-    SysState :: {
-        cols: 80,
-        rows: 24,
-        raw: false,
-        sigfd: -1,
-        home: null,
-        saved_tty: null
-    }
-
-    sys := SysState()
+    _cols := 80
+    _rows := 24
+    _raw := false
+    _sigfd := -1
+    _saved_tty := null
 
     run := (cmd) { return _run(cmd) }
 
@@ -104,16 +100,16 @@
         _wbuf := malloc(8)
         for f in [fd, 0, 2] {
             if _exec(.SYS_IOCTL, f, .TIOCGWINSZ, _wbuf, 0, 0, 0) >= 0 {
-                cols := _peek_n(_wbuf + 2, 2)
-                if cols > 0 {
-                    cols = cols
-                    rows = _peek_n(_wbuf, 2)
+                c := _peek_n(_wbuf + 2, 2)
+                if c > 0 {
+                    _cols = c
+                    _rows = _peek_n(_wbuf, 2)
                     break
                 }
             }
         }
         free(_wbuf)
-        return [cols, rows]
+        return [_cols, _rows]
     }
     
     seek := (fd, offset, whence := 0) {
@@ -154,18 +150,18 @@
     }
 
     tty_raw :: (fd := 0, vmin := 1) {
-        _tio := malloc(64)
-        
-        if !raw {
-            saved_tty = malloc(64)
-            if _exec(.SYS_IOCTL, fd, .TCGETS, saved_tty, 0, 0, 0) < 0 { 
-                free(_tio)
-                free(saved_tty)
-                saved_tty = null
-                return false 
-            }
-            raw = true
+    _tio := malloc(64)
+
+    if !_raw {
+        _saved_tty = malloc(64)
+        if _exec(.SYS_IOCTL, fd, .TCGETS, _saved_tty, 0, 0, 0) < 0 {
+            free(_tio)
+            free(_saved_tty)
+            _saved_tty = null
+            return false
         }
+        _raw = true
+    }
         
         _memcpy(_tio, saved_tty, 64)
         iflag := _peek_n(_tio, 4)
@@ -184,17 +180,17 @@
         return ret
     }
 
-    tty_restore := (fd := 0) {
-        if !raw { return true }
-        raw = false
-        
-        if saved_tty == null { return false }
-        
-        ret := _exec(.SYS_IOCTL, fd, .TCSETS + 1, saved_tty, 0, 0, 0) >= 0
-        
-        free(saved_tty)
-        saved_tty = null
-        
+        tty_restore := (fd := 0) {
+        if !_raw { return true }
+        _raw = false
+
+        if _saved_tty == null { return false }
+
+        ret := _exec(.SYS_IOCTL, fd, .TCSETS + 1, _saved_tty, 0, 0, 0) >= 0
+
+        free(_saved_tty)
+        _saved_tty = null
+
         return ret
     }
 
