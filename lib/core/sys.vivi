@@ -99,7 +99,7 @@
     term_size := (fd := 1) {
         _wbuf := malloc(8)
         for f in [fd, 0, 2] {
-            if _exec(SYS_DEFAULTS.SYS_IOCTL, f, SYS_DEFAULTS.TIOCGWINSZ, _wbuf, 0, 0, 0) >= 0 {
+            if _exec(.SYS_IOCTL, f, .TIOCGWINSZ, _wbuf, 0, 0, 0) >= 0 {
                 c := _peek_n(_wbuf + 2, 2)
                 if c > 0 {
                     _cols = c
@@ -113,21 +113,21 @@
     }
     
     seek := (fd, offset, whence := 0) {
-        return _exec(SYS_DEFAULTS.SYS_LSEEK, fd, offset, whence, 0, 0, 0)
+        return _exec(.SYS_LSEEK, fd, offset, whence, 0, 0, 0)
     }
 
     symlink := (target, path) {
-        return _exec(SYS_DEFAULTS.SYS_SYMLINK, target, path, 0, 0, 0, 0) == 0
+        return _exec(.SYS_SYMLINK, target, path, 0, 0, 0, 0) == 0
     }
 
     unlink := (path) {
-        return _exec(SYS_DEFAULTS.SYS_UNLINK, path, 0, 0, 0, 0, 0) == 0
+        return _exec(.SYS_UNLINK, path, 0, 0, 0, 0, 0) == 0
     }
 
     readlink := (path) {
         buf := malloc(4096)
         if buf == null { return null }
-        n := _exec(SYS_DEFAULTS.SYS_READLINK, path, buf, 4096, 0, 0, 0)
+        n := _exec(.SYS_READLINK, path, buf, 4096, 0, 0, 0)
         if n < 0 {
             free(buf)
             return null
@@ -143,7 +143,7 @@
     is_symlink := (path) {
         st := malloc(144)
         if st == null { return false }
-        r := _exec(SYS_DEFAULTS.SYS_LSTAT, path, st, 0, 0, 0, 0)
+        r := _exec(.SYS_LSTAT, path, st, 0, 0, 0, 0)
         mode := _peek_n(st + 24, 4)
         free(st)
         return r >= 0 and (mode & 61440) == 40960
@@ -154,7 +154,7 @@
 
     if !_raw {
         _saved_tty = malloc(64)
-        if _exec(SYS_DEFAULTS.SYS_IOCTL, fd, SYS_DEFAULTS.TCGETS, _saved_tty, 0, 0, 0) < 0 {
+        if _exec(.SYS_IOCTL, fd, .TCGETS, _saved_tty, 0, 0, 0) < 0 {
             free(_tio)
             free(_saved_tty)
             _saved_tty = null
@@ -175,7 +175,7 @@
         _poke(_tio + 23, u8(vmin))
         _poke(_tio + 22, u8(0))
         
-        ret := _exec(SYS_DEFAULTS.SYS_IOCTL, fd, SYS_DEFAULTS.TCSETS + 1, _tio, 0, 0, 0) >= 0
+        ret := _exec(.SYS_IOCTL, fd, .TCSETS + 1, _tio, 0, 0, 0) >= 0
         free(_tio)
         return ret
     }
@@ -186,7 +186,7 @@
 
         if _saved_tty == null { return false }
 
-        ret := _exec(SYS_DEFAULTS.SYS_IOCTL, fd, SYS_DEFAULTS.TCSETS + 1, _saved_tty, 0, 0, 0) >= 0
+        ret := _exec(.SYS_IOCTL, fd, .TCSETS + 1, _saved_tty, 0, 0, 0) >= 0
 
         free(_saved_tty)
         _saved_tty = null
@@ -200,12 +200,12 @@
         if _mask == null { return false }
 
         _poke_n(_mask, 134217728, 8)
-        if _exec(SYS_DEFAULTS.SYS_RT_SIGPROCMASK, 0, _mask, 0, 8, 0, 0) < 0 { 
+        if _exec(.SYS_RT_SIGPROCMASK, 0, _mask, 0, 8, 0, 0) < 0 { 
             free(_mask)
             return false 
         }
         
-        fd := _exec(SYS_DEFAULTS.SYS_SIGNALFD4, -1, _mask, 8, 526336, 0, 0)
+        fd := _exec(.SYS_SIGNALFD4, -1, _mask, 8, 526336, 0, 0)
         free(_mask)
         if fd < 0 { return false }
         _sigfd = fd
@@ -218,7 +218,7 @@
         if _sibuf == null { return false }
 
         got := false
-        while _exec(SYS_DEFAULTS.SYS_READ, _sigfd, _sibuf, 128, 0, 0, 0) > 0 { got = true }
+        while _exec(.SYS_READ, _sigfd, _sibuf, 128, 0, 0, 0) > 0 { got = true }
         free(_sibuf)
         
         if got {
@@ -233,8 +233,8 @@
         if _mask == null { return }
 
         _poke_n(_mask, 134217728, 8)
-        _exec(SYS_DEFAULTS.SYS_CLOSE, _sigfd, 0, 0, 0, 0, 0)
-        _exec(SYS_DEFAULTS.SYS_RT_SIGPROCMASK, 1, _mask, 0, 8, 0, 0)
+        _exec(.SYS_CLOSE, _sigfd, 0, 0, 0, 0, 0)
+        _exec(.SYS_RT_SIGPROCMASK, 1, _mask, 0, 8, 0, 0)
         free(_mask)
         _sigfd = -1
     }
