@@ -105,5 +105,26 @@ ext miss :: \"missing.txt\"
 println(good.exists, good.size, miss.exists, miss.size)
 ", "true 6 false 0")
 
+    expect_ok_contains("note_directive", "
+#note check this during proctime
+println(\"ok\")
+", "note: check this during proctime\nok")
+
+    expect_files_ok("import_as_underscore_side_effects", [
+        ["a.vivi", "println(\"ran_a\")\nsecret_a :: 1\n"],
+        ["b.vivi", "println(\"ran_b\")\nsecret_b :: 2\n"]
+    ], "
+#import \"a.vivi\" as _
+#import \"b.vivi\" as _
+println(\"done\")
+", "ran_a\nran_b\ndone")
+
+    expect_files_err("import_as_underscore_binds_nothing", [
+        ["side.vivi", "println(\"ran_side\")\nsecret :: 1\n"]
+    ], "
+#import \"side.vivi\" as _
+println(_.secret)
+", 2, "'_' is not declared")
+
     suite_end()
 }

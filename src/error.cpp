@@ -197,18 +197,18 @@ static void write_error(FILE *dest, const char *msg, int n, const char *code, co
         // Expanded error
         if (prev_was_oneline) fputc('\n', dest);
         prev_was_oneline = false;
-        fprintf(dest, "[ERROR] %s in %s\n", category, file);
+        fprintf(dest, "\x1b[31m[ERROR] %s in %s\x1b[0m\n", category, file);
         print_source_line(dest, program_source, current_line, current_col, msg, n);
         if (hint) fprintf(dest, "    » try %s\n", hint);
         print_breadcrumb(dest, global_env);
         fprintf(dest, "\n");
     } else if (internal) {
         prev_was_oneline = true;
-        fprintf(dest, "» %s:%d: [internal] %.*s\n", file, current_line, n, msg);
+        fprintf(dest, "\x1b[31m» %s:%d: [internal] %.*s\x1b[0m\n", file, current_line, n, msg);
     } else {
         // One line error
         prev_was_oneline = true;
-        fprintf(dest, "[ERROR] %s:%d: %.*s", file, current_line, n, msg);
+        fprintf(dest, "\x1b[31m[ERROR] %s:%d: %.*s\x1b[0m", file, current_line, n, msg);
         if (hint) fprintf(dest, " %s", hint);
         fprintf(dest, "\n");
     }
@@ -375,6 +375,7 @@ void print_err(const char* code, ...) {
         case hash("bad_array_size"):            fmt = "Array size for '%.*s' must be a non-negative integer."; break;
         case hash("ident_assignment"):          fmt = "Can only assign to a plain identifier or struct field."; break;
         case hash("param_null"):                fmt = "Parameter '%.*s' is typed and cannot be null."; break;
+        case hash("void_decl"):                 fmt = "'void' cannot be used as a variable type."; break;
 
         // Control flow
         case hash("for_range"):                 fmt = "For loop range bounds must be integers."; break;

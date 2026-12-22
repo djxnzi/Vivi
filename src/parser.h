@@ -4,6 +4,7 @@ struct Parser {
     Token previous;
     bool had_error;
     bool no_fn_lit = false;
+    bool emit_notes = true;
 
     Token lookahead[3];
     int lookahead_count;

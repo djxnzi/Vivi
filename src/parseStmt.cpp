@@ -21,7 +21,7 @@ static AstNode* parse_inner(Parser *p) {
         if (check(p, TOK_PHRASE))       return parse_phrase(p);
         if (check(p, TOK_PROCTIME))     return parse_proctime_stmt(p);
         if (check(p, TOK_METHOD))       return parse_method(p);
-        
+
         if (match(p, TOK_SCOPE)) {
             bool local = match(p, TOK_LOCAL);
             if (!local) expect(p, TOK_IDENT, "expected 'local' or 'global' after '#scope'");
@@ -38,6 +38,19 @@ static AstNode* parse_inner(Parser *p) {
             node->type_tok = TOK_FLAGS;
             return node;
         }
+
+        if (match(p, TOK_NOTE)) {
+            if (p->emit_notes) {
+                const char *file = current_file ? current_file : "<unknown>";
+                const char *fmt = isatty(STDERR_FILENO) ? "\x1b[36m[NOTE]  %s:%d: %.*s\x1b[0m\n" : "%s:%d: note: %.*s\n";
+                fprintf(stderr, fmt, file, p->previous.line, p->previous.len, p->previous.start);
+            }
+            AstNode *n = ast_alloc(NOTE, p->previous.line, p->previous.col);
+            n->text = p->previous.start;
+            n->len = p->previous.len;
+            return n;
+        }
+
         if (check(p, TOK_STRUCT) && peek_at(p, 2).type == TOK_LBRACE) return parse_struct_decl(p);
         if (check(p, TOK_STRUCT) || check(p, TOK_ENUM)) return parse_decl(p);
         

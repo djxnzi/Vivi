@@ -27,7 +27,7 @@ enum AstType {
     PROCTIME_BLOCK,
 
     // DIRECTIVES
-    IMPORT, METHOD, WORD, SCOPE,
+    IMPORT, METHOD, WORD, SCOPE, NOTE,
 
     // Root
     PROGRAM

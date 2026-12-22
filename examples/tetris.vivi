@@ -85,7 +85,7 @@ at := (row, col) {
 }
 
 setup := () {
-    size := sys.term_size()
+    size := term_size()
     cols := size[0]
     rows := size[1]
 
@@ -349,7 +349,7 @@ main := () {
     spawn()
 
     // raw, non-blocking input
-    sys.tty_raw(0, 0)
+    tty_raw(0, 0)
     cursor_hide()
     print(esc ~ "[2J")
     draw_static()
@@ -398,7 +398,7 @@ main := () {
     free(ts)
 
     draw()
-    sys.tty_restore()
+    tty_restore()
     cursor_show()
     print(at(TOP + 5 + H * CH, 1))
     println("GAME OVER - score " ~ string(score) ~ ", lines " ~ string(lines))

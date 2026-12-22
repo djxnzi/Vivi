@@ -152,10 +152,14 @@ static AstNode* parse_binary(Parser *p, Precedence min_prec) {
         if (prec < min_prec) break;
 
         int line = p->current.line, col = p->current.col;
+        bool not_in = (op == TOK_NEQ && p->current.len == 3 && peek_at(p, 1).type == TOK_IN);
         parser_advance(p);
+        if (not_in) parser_advance(p);
 
         AstNode *right = parse_binary(p, (Precedence)(prec + 1));
-        left = make_binary(op, left, right, line, col);
+        left = not_in
+            ? make_unary(TOK_NOT, make_binary(TOK_IN, left, right, line, col), line, col)
+            : make_binary(op, left, right, line, col);
     }
 
     return left;

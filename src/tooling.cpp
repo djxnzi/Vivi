@@ -413,6 +413,12 @@ void print_ast(AstNode *node, int depth) {
             }
             break;
 
+        case NOTE:
+            printf("Note \"");
+            print_escaped(node->text, node->len);
+            printf("\"\n");
+            break;
+
         case WORD:
             printf("Word %.*s (%d args)\n", node->len, node->name, node->arg_count);
             for (int i = 0; i < node->arg_count; i++) print_ast(node->args[i], depth + 1);

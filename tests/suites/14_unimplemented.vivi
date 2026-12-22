@@ -6,24 +6,12 @@ suite_14_unimplemented :: () {
     if !suite_begin("14 Unimplemented Features Baseline (non-blocking)") return
 
     // Tier 1
-    expect_todo_contains("note_directive", "
-#note check this during proctime
-println(\"ok\")
-", "check this during proctime")
-
     expect_todo("discard_target_underscore", "
 f32 _ := 1.0
 _ := 2
 _ :: 3
 println(\"ok\")
 ", "ok")
-
-    expect_todo_files_err("import_as_underscore", [
-        ["side.vivi", "println(\"ran_side\")\nsecret :: 1\n"]
-    ], "
-#import \"side.vivi\" as _
-println(_.secret)
-", 2, "'_' is not declared")
 
     expect_todo("defer_block", "
 f :: () \{

@@ -79,8 +79,9 @@ static AstNode* exec_stmt(AstNode *node) {
             std::string path(node->path, (size_t)node->path_len);
             std::string file_path = resolve_import(path);
             bool should_namespace = node->alias != nullptr;
+            bool is_discard = should_namespace && node->alias_len == 1 && node->alias[0] == '_';
 
-            if (should_namespace) {
+            if (should_namespace && !is_discard) {
                 EnvEntry *existing = env_find_local(global_env, node->alias, node->alias_len);
                 if (existing && existing->is_const) {
                     return nullptr;
@@ -229,6 +230,12 @@ static AstNode* exec_stmt(AstNode *node) {
             program_source = saved_source;
 
             ObjStruct *ns = (ObjStruct*)arena_alloc(sizeof(ObjStruct));
+
+            if (is_discard) {
+                env_release(module_env);
+                return nullptr;
+            }
+
             ns->obj.type = ValueType::Struct;
             ns->obj.refcount = 0;
             ns->type_name = nullptr;
@@ -305,6 +312,12 @@ static AstNode* exec_stmt(AstNode *node) {
                 Value v = a ? a->items[i] : *struct_field_slot(rhs, s->fields[i].name, s->fields[i].len);
                 AstNode *type_annotation = target->type_expr;
                 if (type_annotation) {
+                    if (is_ident(type_annotation, "void")) {
+                        current_line = type_annotation->line;
+                        current_col = type_annotation->col;
+                        print_err("void_decl");
+                        return nullptr;
+                    }
                     Value coerced;
                     if (!value_matches_type(type_annotation, v, &coerced)) {
                         err_type_mismatch(type_annotation, v);
@@ -354,6 +367,13 @@ static AstNode* exec_stmt(AstNode *node) {
             }
 
             AstNode *type_annotation = node->has_type_annotation ? node->type_annotation : nullptr;
+            if (type_annotation && is_ident(type_annotation, "void")) {
+                current_line = type_annotation->line;
+                current_col = type_annotation->col;
+                print_err("void_decl");
+                return nullptr;
+            }
+
             Value v;
             if (!node->value) {
                 v = make_null();
@@ -526,6 +546,8 @@ static AstNode* exec_stmt(AstNode *node) {
             global_env = saved;
             return signal;
         }
+        
+        case NOTE: return nullptr;
 
         case TYPE_BLOCK: {
             for (int i = 0; i < node->decl_count; i++) {

@@ -177,9 +177,22 @@ static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking) {
     switch (stmt->type) {
         case IMMUT_DECL:
             if (checking) {
+                if (stmt->has_type_annotation && is_ident(stmt->type_annotation, "void")) {
+                    current_line = stmt->type_annotation->line;
+                    current_col = stmt->type_annotation->col;
+                    print_err("void_decl");
+                }
                 pt_check_expr(stmt->value);
                 pt_declare_name(stmt->name, stmt->len);
             } else {
+                if (stmt->has_type_annotation && is_ident(stmt->type_annotation, "void")) {
+                    current_line = stmt->type_annotation->line;
+                    current_col = stmt->type_annotation->col;
+                    print_err("void_decl");
+                    stmt->is_proctime = true;
+                    env_define(global_env, stmt->name, stmt->len, make_null(), true);
+                    break;
+                }
                 ValueType vt;
                 if (ident_is_type_name(stmt->name, stmt->len, &vt)) {
                     current_line = stmt->line; current_col = stmt->col;
@@ -206,6 +219,11 @@ static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking) {
 
         case MUT_DECL:
             if (checking) {
+                if (stmt->has_type_annotation && is_ident(stmt->type_annotation, "void")) {
+                    current_line = stmt->type_annotation->line;
+                    current_col = stmt->type_annotation->col;
+                    print_err("void_decl");
+                }
                 if (stmt->value && stmt->value->type == FN_LIT) {
                     pt_declare_name(stmt->name, stmt->len, true);
                     pt_check_expr(stmt->value);
@@ -227,6 +245,11 @@ static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking) {
                     if (!pt_name_resolves(target->name, target->len))
                         print_err("undefined", target->len, target->name);
                 } else if (checking) {
+                    if (target->type_expr && is_ident(target->type_expr, "void")) {
+                        current_line = target->type_expr->line;
+                        current_col = target->type_expr->col;
+                        print_err("void_decl");
+                    }
                     pt_declare_name(target->name, target->len, !stmt->is_immutable);
                 }
             }
@@ -380,11 +403,13 @@ static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking) {
         }
 
         case IMPORT: {
+            bool is_discard = stmt->alias && stmt->alias_len == 1 && stmt->alias[0] == '_';
             if (!checking) {
                 if (stmt->alias) {
-                    pt_add_node(stmt->alias, stmt->alias_len, owner_try ? owner_try : stmt, nullptr);
+                    if (!is_discard) pt_add_node(stmt->alias, stmt->alias_len, owner_try ? owner_try : stmt, nullptr);
                     break;
                 }
+                
                 std::string path(stmt->path, (size_t)stmt->path_len);
                 std::string file_path = resolve_import(path);
                 if (pt_import_done.count(file_path)) break;
@@ -405,7 +430,7 @@ static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking) {
             }
 
             if (stmt->alias) {
-                pt_declare_name(stmt->alias, stmt->alias_len);
+                if (!is_discard) pt_declare_name(stmt->alias, stmt->alias_len);
                 break;
             }
 

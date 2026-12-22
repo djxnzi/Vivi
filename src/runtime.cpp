@@ -100,11 +100,14 @@ Usage:
 
             case hash("-ast"): {
                 if (!source.empty()) {
+                    current_file = outScriptPath.c_str();
+                    program_source = source.c_str();
                     Lexer parse_lx = { source.c_str(), source.c_str(), 1, 1 };
                     Parser p = {};
                     p.lx = &parse_lx;
                     p.had_error = false;
                     p.lookahead_count = 0;
+                    p.emit_notes = false;
                     parser_advance(&p);
 
                     find_keywords(source.c_str());

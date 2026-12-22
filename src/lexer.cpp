@@ -200,6 +200,12 @@ Token next_token(Lexer *lx) {
         if (match_word(lx, "method"))       return make_token(lx, TOK_METHOD, start, (int)(lx->cur - start), preceded_nl);
         if (match_word(lx, "flags"))        return make_token(lx, TOK_FLAGS, start, (int)(lx->cur - start), preceded_nl);
         if (match_word(lx, "scope"))        return make_token(lx, TOK_SCOPE, start, (int)(lx->cur - start), preceded_nl);
+        if (match_word(lx, "note")) {
+            while (!is_at_end(lx) && (peek(lx) == ' ' || peek(lx) == '\t')) advance(lx);
+            const char *msg = lx->cur;
+            while (!is_at_end(lx) && peek(lx) != '\n' && peek(lx) != '\r') advance(lx);
+            return make_token(lx, TOK_NOTE, msg, (int)(lx->cur - msg), preceded_nl);
+        }
 
         // not a directive, comment
         while (!is_at_end(lx) && peek(lx) != '\n') advance(lx);
@@ -343,6 +349,7 @@ const char *token_name(TokenType t) {
         case TOK_METHOD:        return "METHOD";
         case TOK_FLAGS:         return "FLAGS";
         case TOK_SCOPE:         return "SCOPE";
+        case TOK_NOTE:          return "NOTE";
 
         // Import
         case TOK_AS:            return "AS";

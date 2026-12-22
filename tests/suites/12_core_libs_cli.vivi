@@ -52,14 +52,13 @@ rc, out := capture(\"printf hello\")
 fc := feed(\"cat > /dev/null\", \"abc\")
 pc := pipe(\"printf hi\", \"cat > /dev/null\")
 println(ex, lines.len(), lines[0], lines[1], rc, out, fc, pc)
-println(sys.is_dir(\"/tmp\"), sys.abs_dir(\"/tmp/../tmp/.\"))
+println(is_dir(\"/tmp\"), abs_dir(\"/tmp/../tmp/.\"))
 ", "true 2 line1 line2 0 hello 0 0\ntrue /tmp")
 
     expect_ok("io_vivi_missing_local_memory_import", "
 #import \"core/io\"
-#import \"core/sys\"
-println(sys.is_dir(\"/tmp\"))
-", "true")
+println(is_dir(\"/tmp\"), abs_dir(\"/tmp/../tmp/.\"))
+", "true /tmp")
 
     expect_ok("core_time", "
 #import \"core/time\"

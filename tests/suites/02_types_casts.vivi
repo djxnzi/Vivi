@@ -72,5 +72,14 @@ void bad :: () \{ return 1 \}
 bad()
 ", 1, "Return value doesn't match declared return type 'void'")
 
+    expect_err("void_var_decl_should_error", "
+void x := 1
+", 2, "'void' cannot be used as a variable type.")
+
+    expect_err("void_immut_and_destructure_decl_errors", "
+void x :: 1
+void a, b := [1, 2]
+", 2, "'void' cannot be used as a variable type.")
+
     suite_end()
 }

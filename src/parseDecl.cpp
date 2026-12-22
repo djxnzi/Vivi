@@ -4,9 +4,9 @@ static AstNode* parse_decl(Parser *p) {
     AstNode *type_annotation = nullptr;
     AstNode *type_size = nullptr;
     bool is_unsized_array = false;
-    if (at_type_annotation(p) || (check(p, TOK_IDENT) && peek_at(p, 1).type == TOK_STAR)
-        || (is_type_name_token(p->current) && (peek_at(p, 1).type == TOK_ENUM || peek_at(p, 1).type == TOK_STRUCT))) {
+    if (at_type_annotation(p) || (check(p, TOK_IDENT) && peek_at(p, 1).type == TOK_STAR) || (is_type_name_token(p->current) && (peek_at(p, 1).type == TOK_ENUM || peek_at(p, 1).type == TOK_STRUCT))) {
         type_annotation = make_ident(p->current.start, p->current.len, p->current.line, p->current.col);
+        
         parser_advance(p);
         if (match(p, TOK_STAR)) {
             type_annotation = make_unary(TOK_STAR, type_annotation, p->previous.line, p->previous.col);
