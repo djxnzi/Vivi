@@ -205,6 +205,42 @@ static AstNode* exec_stmt(AstNode *node) {
                 module_env->uses = (Env**)grow_array(module_env->uses, module_env->use_count, &module_env->use_capacity, sizeof(Env*), 4);
                 module_env->uses[module_env->use_count++] = scope_env;
 
+                bool saved_in_exec = in_exec;
+                int errors_before = error_count;
+                in_exec = false;
+                run_proctime(import_program, true);
+                expand_words(import_program);
+                pt_check_structure(import_program);
+                in_exec = saved_in_exec;
+
+                if (error_count > errors_before) {
+                    for (int k = 0; k < module_env->use_count; k++) {
+                        if (module_env->uses[k] == scope_env) {
+                            module_env->uses[k] = module_env->uses[--module_env->use_count];
+                            break;
+                        }
+                    }
+                    global_env = saved;
+                    scope_env = saved_scope;
+                    current_file = saved_file;
+                    program_source = saved_source;
+                    env_release(module_env);
+                    if (saved_in_exec) {
+                        if (pending_errors) {
+                            fclose(pending_errors);
+                            pending_errors = nullptr;
+                            if (try_depth == 0) fwrite(pending_errors_buf, 1, pending_errors_size, stderr);
+                            free(pending_errors_buf);
+                            pending_errors_buf = nullptr;
+                            pending_errors_size = 0;
+                        }
+                        if (try_depth > 0) longjmp(*error_handler, 1);
+                        printf("\n%d error(s) found; not running.\n\n", error_count - errors_before);
+                        exit(CODE_USAGE);
+                    }
+                    return nullptr;
+                }
+
                 for (int i = 0; i < import_program->stmt_count; i++) {
                     exec_stmt(import_program->stmts[i]);
                 }
@@ -220,11 +256,10 @@ static AstNode* exec_stmt(AstNode *node) {
                 scope_env = saved_scope;
             }
 
-            global_env = module_env;
-            for (int i = module_env->defer_count - 1; i >= 0; i--) {
-                eval_expr(module_env->defers[i]);
-            }
-            global_env = saved;
+            run_defers(module_env);
+
+            current_file = saved_file;
+            program_source = saved_source;
 
             current_file = saved_file;
             program_source = saved_source;
@@ -403,7 +438,7 @@ static AstNode* exec_stmt(AstNode *node) {
                     }
                     s->fields[i].value = coerced;
                 }
-            } else if (type_annotation && !is_ext_annotation(type_annotation) && !node->type_size) {
+            } else if (node->value && type_annotation && !is_ext_annotation(type_annotation) && !node->type_size) {
                 Value coerced;
                 if (!value_matches_type(type_annotation, v, &coerced)) {
                     err_type_mismatch(type_annotation, v);
@@ -464,6 +499,7 @@ static AstNode* exec_stmt(AstNode *node) {
                 Value *slot = (Value*)p.as.i;
                 TokenType op = node->op;
                 Value rhs = eval_expr(node->value), result = rhs;
+                if (op == TOK_TILDEEQ && str_append_inplace(slot, rhs)) return nullptr;
                 if (op != TOK_ASSIGN) result = assign_op_eval(op, *slot, rhs);
                 value_drop(*slot);
                 *slot = value_copy(result);
@@ -487,8 +523,15 @@ static AstNode* exec_stmt(AstNode *node) {
 
             EnvEntry *target_entry = env_find(global_env, name, len);
             Value rhs = eval_expected(node->value, target_entry ? target_entry->type_annotation : nullptr);
-            Value result = rhs;
 
+            EnvEntry *entry = env_find(global_env, name, len);
+            if (op == TOK_TILDEEQ && entry && !entry->is_const && !entry->borrowed
+                && (!entry->type_annotation || is_ident(entry->type_annotation, "string"))) {
+                Value *slot = entry->static_box ? &((ObjVar*)entry->static_box)->value : &entry->value;
+                if (str_append_inplace(slot, rhs)) return nullptr;
+            }
+
+            Value result = rhs;
             if (op != TOK_ASSIGN) {
                 Value old;
                 if (!env_get(global_env, name, len, &old)) {
@@ -498,7 +541,6 @@ static AstNode* exec_stmt(AstNode *node) {
                 result = assign_op_eval(op, old, rhs);
             }
 
-            EnvEntry *entry = env_find(global_env, name, len);
             if (entry && entry->type_annotation) {
                 Value coerced;
                 if (!value_matches_type(entry->type_annotation, result, &coerced)) {
@@ -941,9 +983,11 @@ static AstNode* exec_stmt(AstNode *node) {
                 error_count = errors_before;
                 global_env = saved_env;
                 scope_env = saved_scope;
-                global_env->count = env_count_before;
-                global_env->defer_count = defer_count_before;
                 loop_stack_count = saved_loop_depth;
+                Value saved_err = last_error_value;
+                run_defers(global_env, defer_count_before);
+                last_error_value = saved_err;
+                global_env->count = env_count_before;
                 env_define(global_env, node->catch_name, node->catch_len, last_error_value, false);
                 return exec_stmt(node->catch_block);
             }
@@ -970,12 +1014,26 @@ static AstNode* exec_stmt(AstNode *node) {
             if (env->defer_count == env->defer_capacity) {
                 int new_cap = env->defer_capacity < 4 ? 4 : env->defer_capacity * 2;
                 AstNode **new_defers = (AstNode**)value_alloc(sizeof(AstNode*) * new_cap);
-                for (int i = 0; i < env->defer_count; i++) new_defers[i] = env->defers[i];
+                Env **new_envs = (Env**)value_alloc(sizeof(Env*) * new_cap);
+                for (int i = 0; i < env->defer_count; i++) {
+                    new_defers[i] = env->defers[i];
+                    new_envs[i] = env->defer_envs[i];
+                }
                 if (env->defers) pending_push(env->defers, sizeof(AstNode*) * env->defer_capacity, epoch);
+                if (env->defer_envs) pending_push(env->defer_envs, sizeof(Env*) * env->defer_capacity, epoch);
                 env->defers = new_defers;
+                env->defer_envs = new_envs;
                 env->defer_capacity = new_cap;
             }
-            env->defers[env->defer_count++] = node->value;
+            Env *captured = build_closure_env();
+            if (captured == env) {
+                captured = nullptr;
+            } else {
+                captured->refcount++;
+            }
+            env->defers[env->defer_count] = node->value;
+            env->defer_envs[env->defer_count] = captured;
+            env->defer_count++;
             return nullptr;
         }
 
@@ -1077,9 +1135,7 @@ void run_program(AstNode *program, int argc, const char **argv, const char *sour
         call_function((ObjFn*)main_fn.as.obj, main_args, 2);
     }
 
-    for (int i = global_env->defer_count - 1; i >= 0; i--) {
-        eval_expr(global_env->defers[i]);
-    }
+    run_defers(global_env);
 
     if (stdout_open_line) fputc('\n', stdout);
     if (error_count > 0) exit(CODE_ERROR);

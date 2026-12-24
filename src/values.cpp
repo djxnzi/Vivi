@@ -424,6 +424,30 @@ static Value eval_concat(Value l, Value r) {
     return make_str(buf, total);
 }
 
+static bool str_append_inplace(Value *slot, Value rhs) {
+    if (slot->type != ValueType::Str || !slot->as.obj->refcount) return false;
+    ObjStr *a = (ObjStr*)slot->as.obj;
+    Value rs = make_str_from_value(rhs);
+    ObjStr *b = (ObjStr*)rs.as.obj;
+    if (b->len == 0) return true;
+
+    int add = b->len;
+    int total = a->len + add;
+    if (total > a->cap) {
+        long new_cap = a->cap < 32 ? 32 : (long)a->cap * 2;
+        if (new_cap < total) new_cap = total;
+        if (new_cap > ARENA_MAX_ALLOC && total <= ARENA_MAX_ALLOC) new_cap = ARENA_MAX_ALLOC;
+        char *buf = (char*)value_alloc((size_t)new_cap);
+        if (a->len > 0) memcpy(buf, a->chars, a->len);
+        pending_push((void*)a->chars, a->cap, epoch);
+        a->chars = buf;
+        a->cap = (int)new_cap;
+    }
+    memcpy((char*)a->chars + a->len, b->chars, add);
+    a->len = total;
+    return true;
+}
+
 static void array_needs_capacity(ObjArray *a, int needed) {
     if (needed <= a->capacity) return;
     long new_cap = a->capacity < 8 ? 8 : a->capacity * 2L;
@@ -568,6 +592,7 @@ static Value make_str(const char *start, int len) {
     s->obj.refcount = 0;
     s->chars = start;
     s->len = len;
+    s->cap = len;
     Value v; v.type = ValueType::Str; v.as.obj = (Obj*)s;
     return v;
 }
@@ -577,6 +602,7 @@ static Value make_rune(const char *start, int len) {
     s->obj.refcount = 0;
     s->chars = start;
     s->len = len;
+    s->cap = len;
     Value v; v.type = ValueType::Rune; v.as.obj = (Obj*)s;
     return v;
 }

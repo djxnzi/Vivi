@@ -62,6 +62,43 @@ f()
 println(\"after\")
 ", "body\nf2\nf1\nafter\nprog2\nprog1")
 
+    expect_ok("defer_captures_loop_env", "
+f :: () \{
+    for i := 0; i < 3; i++ \{
+        defer println(i)
+    \}
+\}
+f()
+", "2\n1\n0")
+
+    expect_ok("defer_runs_on_error_unwind", "
+f :: () \{
+    defer println(\"cleaned\")
+    a := [1]
+    x := a[9]
+\}
+try \{ f() \} catch (e) \{ println(\"caught\") \}
+", "cleaned\ncaught")
+
+    expect_ok("defer_nested_unwind_and_try_block", "
+inner :: () \{
+    defer println(\"inner\")
+    a := [1]
+    x := a[9]
+\}
+outer :: () \{
+    defer println(\"outer\")
+    try \{
+        v := \"try_var\"
+        defer println(v)
+        inner()
+    \} catch (e) \{
+        println(\"caught\")
+    \}
+\}
+outer()
+", "inner\ntry_var\ncaught\nouter")
+
     expect_err_count("upfront_batch_error_reporting", "
 println(alpha_missing)
 println(beta_missing)

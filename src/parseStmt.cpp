@@ -6,16 +6,32 @@ static AstNode* parse_statement(Parser *p) {
 }
 
 static AstNode* parse_inner(Parser *p) {
+    Token mod = p->current;
     bool want_local = check(p, TOK_LOCAL);
     bool want_static = check(p, TOK_STATIC);
     if (want_local || want_static) parser_advance(p);
+
+    if (check_fn(p)) {
+        Token tok = p->current;
+        AstNode *node = parse_fn(p);
+        if (want_local || want_static) {
+            p->had_error = true;
+            if (node->type == EXPR_STMT) {
+                current_line = tok.line; current_col = tok.col;
+                print_err("local_static_decl", tok.len, tok.start);
+            } else {
+                current_line = mod.line; current_col = mod.col;
+                print_err("local_static_fn", want_static ? "static" : "local");
+            }
+        }
+        return node;
+    }
 
     if (!want_local && !want_static) {
         if (check(p, TOK_IF))           return parse_if_stmt(p);
         if (check(p, TOK_WHILE))        return parse_while_stmt(p);
         if (check(p, TOK_SWITCH))       return parse_switch_stmt(p);
         if (check(p, TOK_FOR))          return parse_for_dispatch(p);
-        if (check_fn(p))                return parse_fn(p);
 
         if (check(p, TOK_IMPORT))       return parse_import(p);
         if (check(p, TOK_PHRASE))       return parse_phrase(p);
@@ -96,7 +112,9 @@ static AstNode* parse_inner(Parser *p) {
         } else if (next.type == TOK_IDENT) {
             Token after_name = peek_at(p, 2);
             node = (after_name.type == TOK_COMMA) ? parse_destructure_decl(p) : parse_decl(p);
-        } else if ((next.type == TOK_STAR && peek_at(p, 2).type == TOK_IDENT) || next.type == TOK_MUT || next.type == TOK_IMMUT) {
+        } else if ((next.type == TOK_STAR && peek_at(p, 2).type == TOK_IDENT)
+            || (next.type == TOK_LBRACKET && peek_at(p, 2).type == TOK_RBRACKET && peek_at(p, 3).type == TOK_IDENT)
+            || next.type == TOK_MUT || next.type == TOK_IMMUT) {
             node = parse_decl(p);
         }
         if (node) {

@@ -54,6 +54,32 @@ s ~= \"b\"
 println(\"10\" + 5, \"10\" + \"10\", n, s, \"10\{x\}\", \"\{x\}\{y\}\", \"\{x + y\}\")
 ", "15 20 10 ab 105 510 15")
 
+    expect_ok("concat_inplace_growth_and_places", "
+s := \"\"
+for i := 0; i < 200; i++ \{ s ~= \"abcd\" \}
+dup := \"xy\"
+dup ~= dup
+r := \"a\"
+r ~= \"bc\"
+arr := [\"hi\"]
+arr[0] ~= \"!\"
+st := \{ buf: \"ok\" \}
+st.buf ~= \"?\"
+p := &st.buf
+p* ~= \"!\"
+println(s.len(), dup, r, r == string, arr[0], st.buf)
+", "800 xyxy abc true hi! ok?!")
+
+    expect_err("concat_inplace_immut_rejected", "
+S :: \"abc\"
+S ~= \"def\"
+", 1, "Can't redeclare 'S'")
+
+    expect_err("concat_inplace_rune_annotation_rejected", "
+rune r := \"a\"
+r ~= \"b\"
+", 1, "expected rune")
+
     expect_ok("string_and_rune_escapes", "
 println(i32(\"\\e\"), \"\\x41\", \"\\065\")
 println(i32(\"\\x1b\"), i32(\"\\xff\"), i32(\"\\x01\"), i32(\"\\0\"), i32(\"\\033\"))

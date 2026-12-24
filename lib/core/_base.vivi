@@ -309,21 +309,20 @@ panic := (string str) {
 
     i := 1
     while i < n {
-        vi := _get(self, i)
         j := i - 1
         while j >= 0 {
             lv := _get(self, j)
+            rv := _get(self, j + 1)
             greater := false
-            if _is_num(lv) and _is_num(vi) {
-                greater = lv > vi
+            if _is_num(lv) and _is_num(rv) {
+                greater = lv > rv
             } else {
-                greater = _text_greater(lv, vi)
+                greater = _text_greater(lv, rv)
             }
             if !greater { break }
-            _set(self, j + 1, lv)
+            _swap(self, j, j + 1)
             j -= 1
         }
-        _set(self, j + 1, vi)
         i += 1
     }
 }

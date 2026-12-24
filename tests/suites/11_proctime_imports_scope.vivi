@@ -51,6 +51,33 @@ println(PI, m.PI, m.val, m.get_val(), m.call_helper(), x.m.bump(3))
 m.C = 9
 ", 1, "Can't redeclare 'C'")
 
+    expect_files_ok("namespaced_import_hoisting", [
+        ["mod.vivi", "B :: A + 1\nA :: 41\n"]
+    ], "
+#import \"mod.vivi\" as m
+println(m.B)
+", "42")
+
+    expect_files_ok("namespaced_import_scope_local_hoisting", [
+        ["mod.vivi", "#scope local \{\n    SECRET :: 40\n\}\nPUB :: SECRET + 2\n"]
+    ], "
+#import \"mod.vivi\" as m
+println(m.PUB)
+", "42")
+
+    expect_files_err("namespaced_import_prerun_check", [
+        ["mod.vivi", "f :: () \{ return nope_in_mod \}\n"]
+    ], "
+#import \"mod.vivi\" as m
+println(\"ran\")
+", 2, "'nope_in_mod' is not declared")
+
+    expect_ok("namespaced_import_core_sys_and_io", "
+#import \"core/sys\" as s
+#import \"core/io\" as io
+println(io.is_dir(\"/tmp\"), s.SYS_DEFAULTS.SYS_READ)
+", "true 0")
+
     expect_files_ok("scope_local_readable_and_global_exported", [
         ["mod.vivi", "
 #scope local \{

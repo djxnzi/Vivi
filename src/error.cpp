@@ -53,6 +53,7 @@ static const char* error_category(const char *code) {
         case hash("parse_error"):
         case hash("malformed_stmt"):
         case hash("local_static_decl"):
+        case hash("local_static_fn"):
         case hash("unterminated"):
         case hash("interpolation"):
         case hash("rune_lit"):
@@ -100,6 +101,7 @@ static const char* suggestion_for(const char *code) {
         case hash("self_outside_method"):   return "Declare as #method.";
         case hash("no_return_value"):       return "Add a return, or declare as void.";
         case hash("coerce"):                return "use ~ to concatenate strings";
+        case hash("local_static_fn"):       return "Use #scope local for module-private functions.";
         default:                            return nullptr;
     }
 }
@@ -243,7 +245,12 @@ static const char* value_type_label(ValueType t) {
 }
 
 static void type_annotation_name(AstNode *t, const char **name, int *len) {
+    static char buf[64];
     if (t && t->type == IDENT && t->name) { *name = t->name; *len = t->len; }
+    else if (t && t->type == ARRAY_TYPE && t->element_type && t->element_type->type == IDENT) {
+        *len = snprintf(buf, sizeof(buf), "%.*s[]", t->element_type->len, t->element_type->name);
+        *name = buf;
+    }
     else { *name = "the declared type"; *len = 17; }
 }
 
@@ -359,6 +366,7 @@ void print_err(const char* code, ...) {
         case hash("rune_lit"):                  fmt = "Rune literal must be exactly one character, got %d at line %d"; break;
         case hash("parse_error"):               fmt = "%s (got '%.*s')"; break;
         case hash("local_static_decl"):         fmt = "local/static must prefix a declaration (got '%.*s')"; break;
+        case hash("local_static_fn"):           fmt = "'%s' cannot be applied to function declarations."; break;
 
         // Proctime
         case hash("proctime_cycle"):            fmt = "Circular proctime dependency involving '%.*s'"; break;

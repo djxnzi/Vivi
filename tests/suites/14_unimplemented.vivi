@@ -133,13 +133,6 @@ println(get_shared())
 ", "42")
 
     // Tier 3
-    expect_todo_files("namespaced_import_hoisting", [
-        ["mod.vivi", "B :: A + 1\nA :: 41\n"]
-    ], "
-#import \"mod.vivi\" as m
-println(m.B)
-", "42")
-
     expect_todo_err("ext_proctime_missing_is_fatal", "
 ext icon :: \"does_not_exist_anywhere.png\"
 println(\"should_not_run\")

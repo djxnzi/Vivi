@@ -74,7 +74,6 @@ struct AstNode {
     bool has_type_annotation;
     AstNode *type_annotation;
     AstNode *type_size;
-    bool is_unsized_array;
     AstNode **targets;
     int target_count;
     bool is_immutable;
@@ -167,6 +166,8 @@ struct Env {
     Env *caller;
     Env **uses;
     AstNode **defers;
+    Env **defer_envs;
+
     int count, capacity;
     int defer_count, defer_capacity;
     int use_count, use_capacity;
@@ -237,6 +238,7 @@ struct ObjStr {
     Obj obj;
     const char *chars;
     int len;
+    int cap;
 };
 
 struct ObjVar {

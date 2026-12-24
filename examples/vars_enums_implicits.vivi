@@ -80,8 +80,8 @@ i_ix_tests :: () {
         println(ix)             // 10, 20, 30
     }
 
-    a := ["a", "b", "c"]
-    for a {
+    a2 := ["a", "b", "c"]
+    for a2 {
         println(i)              // 0, 1, 2
         println(ix)             // a, b, c
     }

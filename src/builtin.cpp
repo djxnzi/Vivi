@@ -382,6 +382,23 @@ static Value builtin_trunc(ObjFn *fn, Value *args) {
     return make_null();
 }
 
+static Value builtin_swap(ObjFn *fn, Value *args) {
+    if (args[0].type != ValueType::Array || args[1].type != ValueType::Int || args[2].type != ValueType::Int)
+        return builtin_error(fn);
+    ObjArray *array = (ObjArray*)args[0].as.obj;
+    long i = args[1].as.i, j = args[2].as.i;
+    if (i < 0 || i >= array->count || j < 0 || j >= array->count) return builtin_error(fn);
+    if (i != j) {
+        Value tk = array->keys[i];
+        array->keys[i] = array->keys[j];
+        array->keys[j] = tk;
+        Value ti = array->items[i];
+        array->items[i] = array->items[j];
+        array->items[j] = ti;
+    }
+    return make_null();
+}
+
 static Value builtin_cast(ObjFn *fn, Value *args) {
     if (!is_text(args[1]) || !is_text(args[2])) return builtin_error(fn);
     ObjStr *t = (ObjStr*)args[1].as.obj, *m = (ObjStr*)args[2].as.obj;

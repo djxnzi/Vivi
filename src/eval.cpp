@@ -90,6 +90,7 @@ static Value assign_op_eval(TokenType op, Value old, Value rhs) {
 }
 
 static void assign_apply(Value *slot, TokenType op, Value rhs, bool fresh) {
+    if (op == TOK_TILDEEQ && !fresh && str_append_inplace(slot, rhs)) return;
     if (op != TOK_ASSIGN && !fresh) rhs = assign_op_eval(op, *slot, rhs);
     value_drop(*slot);
     *slot = value_copy(rhs);
@@ -253,8 +254,11 @@ static Value eval_expr(AstNode *node) {
                     s->type_name = node->callee->name;
                     s->type_name_len = node->callee->len;
                 }
-                for (int i = 0; i < node->arg_count && i < s->count; i++)
-                    s->fields[i].value = eval_expr(node->args[i]);
+                int arg = 0;
+                for (int i = 0; i < s->count && arg < node->arg_count; i++) {
+                    if (s->fields[i].value.type == ValueType::Fn) continue;
+                    s->fields[i].value = eval_expr(node->args[arg++]);
+                }
                 return made;
             }
             if (callee.type != ValueType::Fn) {
@@ -686,8 +690,20 @@ static Value eval_expected(AstNode *expr, AstNode *type, Env *fallback_env) {
     return *slot;
 }
 
-static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *self, int call_line, int call_col, Value *out_self) {
+static void run_defers(Env *env, int down_to = 0) {
+    Env *saved = global_env;
+    while (env->defer_count > down_to) {
+        int i = --env->defer_count;
+        AstNode *expr = env->defers[i];
+        Env *denv = env->defer_envs[i];
+        global_env = denv ? denv : env;
+        eval_expr(expr);
+        if (denv) env_release(denv);
+    }
+    global_env = saved;
+}
 
+static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *self, int call_line, int call_col, Value *out_self) {
     if (fn->is_native) {
         if (arg_count != fn->native_arity) {
             print_err("builtin_arity", fn->native_name_len, fn->native_name, fn->native_arity, arg_count);
@@ -786,21 +802,24 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
     if (setjmp(frame) != 0) {
         error_handler = outer;
         return_type_expected = saved_return_type;
+        loop_stack_count = call_env->loop_floor;
+        Value saved_err = last_error_value;
+        run_defers(call_env);
+        last_error_value = saved_err;
         current_file = saved_file;
         program_source = saved_source;
         global_env = saved;
+        env_release(call_env);
         longjmp(*outer, 1);
     }
-    
+
     AstNode *signal = exec_stmt(shape.body);
     return_type_expected = saved_return_type;
 
     bool returned_value = signal && signal->type == RETURN_STMT && signal->value;
     Value result = (signal && signal->type == RETURN_STMT) ? return_value : make_null();
 
-    for (int i = call_env->defer_count - 1; i >= 0; i--) {
-        eval_expr(call_env->defers[i]);
-    }
+    run_defers(call_env);
 
     error_handler = outer;
 

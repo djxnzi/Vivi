@@ -23,6 +23,17 @@ Vec2 a := Vec2(2, 3)
 println(mk(a), Obj.say())
 ", "Vec2\{x: 3, y: 4\} blep")
 
+    expect_ok("struct_positional_ctor_skips_fn_fields", "
+Acc :: \{
+    bal: 0,
+    deposit: (n) \{ self.bal += n \},
+    name: \"a\"
+\}
+a := Acc(10, \"bob\")
+a.deposit(5)
+println(a.bal, a.name)
+", "15 bob")
+
     expect_err("struct_annotation_bad", "
 Vec2 :: \{ x: 0, y: 0 \}
 Vec2 v := 123

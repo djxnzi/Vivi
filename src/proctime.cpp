@@ -4,14 +4,18 @@ static std::set<std::string> pt_import_done;
 static std::map<AstNode*, ImportUnit*> pt_node_unit;
 
 static void pt_declare_name(const char *name, int len, bool bleeds) {
-    EnvEntry *existing = env_find(pt_check_env, name, len);
-    if (existing && existing->value.type == ValueType::Fn && ((ObjFn*)existing->value.as.obj)->is_native) {
+    if (env_find_local(builtin_env, name, len)) {
         print_err("reserved", len, name);
         return;
     }
-    if (existing && existing->is_const) {
-        print_err("immut_redecl", len, name);
-        return;
+    Env *stop = (global_env != root_env) ? root_env : builtin_env;
+    for (Env *e = pt_check_env; e && e != stop; e = e->parent) {
+        EnvEntry *existing = env_find_local(e, name, len);
+        for (int i = 0; !existing && i < e->use_count; i++) existing = env_find_local(e->uses[i], name, len);
+        if (existing && existing->is_const) {
+            print_err("immut_redecl", len, name);
+            return;
+        }
     }
     env_define(pt_check_env, name, len, make_null(), false);
     if (bleeds) env_define(pt_bleed_env, name, len, make_null(), false);
@@ -117,16 +121,21 @@ static void pt_check_expr(AstNode *e) {
         }
         case FN_LIT: {
             Env *saved = pt_check_env;
+            Env *saved_bleed = pt_bleed_env;
             pt_check_env = env_new(pt_check_env);
+            pt_bleed_env = env_new(pt_bleed_env);
             bind_implicits(pt_check_env, nullptr, true, nullptr, 0);
             for (int i = 0; i < e->param_count; i++) {
                 AstNode *p = e->params[i];
                 if (p->is_variadic) continue;
                 if (p->value) pt_check_expr(p->value);
+                current_line = p->line;
+                current_col = p->col;
                 if (!is_flagged(p)) pt_declare_name(p->name, p->len);
             }
             pt_walk_stmt(e->body, nullptr, true);
             pt_check_env = saved;
+            pt_bleed_env = saved_bleed;
             break;
         }
         default:
@@ -281,18 +290,23 @@ static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking) {
                 pt_add_node(stmt->name, stmt->len, owner_try ? owner_try : stmt, nullptr);
                 break;
             }
-            pt_declare_name(stmt->name, stmt->len);
+            if (!stmt->is_proctime) pt_declare_name(stmt->name, stmt->len);
             Env *saved = pt_check_env;
+            Env *saved_bleed = pt_bleed_env;
             pt_check_env = env_new(pt_check_env);
+            pt_bleed_env = env_new(pt_bleed_env);
             bind_implicits(pt_check_env, nullptr, true, nullptr, 0);
             for (int i = 0; i < stmt->param_count; i++) {
                 AstNode *p = stmt->params[i];
                 if (p->is_variadic) continue;
                 if (p->value) pt_check_expr(p->value);
+                current_line = p->line;
+                current_col = p->col;
                 if (!is_flagged(p)) pt_declare_name(p->name, p->len);
             }
             pt_walk_stmt(stmt->body, owner_try, checking);
             pt_check_env = saved;
+            pt_bleed_env = saved_bleed;
             break;
         }
 
@@ -389,13 +403,14 @@ static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking) {
 
         case SCOPE: {
             auto uit = pt_node_unit.find(stmt);
-            bool unit_local = !checking && stmt->is_local && uit != pt_node_unit.end();
+            bool unit_local = !checking && stmt->is_local && (uit != pt_node_unit.end() || scope_env != nullptr);
             for (int i = 0; i < stmt->stmt_count; i++) {
                 AstNode *inner = stmt->stmts[i];
                 if (unit_local) {
                     if (inner->type != IMPORT) pt_walk_stmt(inner, owner_try ? owner_try : stmt, checking);
                     continue;
                 }
+                if (checking && inner->is_proctime) continue;
                 if (uit != pt_node_unit.end()) pt_node_unit[inner] = uit->second;
                 pt_walk_stmt(inner, owner_try, checking);
             }
@@ -465,14 +480,28 @@ static void pt_collect_decls(AstNode *program) {
 }
 
 static void pt_check_structure(AstNode *program) {
-    pt_check_env = env_new(global_env);
-    pt_bleed_env = env_new(global_env);
+    Env *base = scope_env ? scope_env : global_env;
+    pt_check_env = env_new(base);
+    pt_bleed_env = env_new(base);
     pt_check_method_depth = 0;
 
     for (int i = 0; i < program->stmt_count; i++) {
         AstNode *stmt = program->stmts[i];
         if (stmt->is_proctime) continue;
         pt_walk_stmt(stmt, nullptr, true);
+    }
+    for (int i = 0; i < program->stmt_count; i++) {
+        AstNode *stmt = program->stmts[i];
+        if (stmt->is_proctime && stmt->type == FN_DECL) {
+            pt_walk_stmt(stmt, nullptr, true);
+        } else if (stmt->type == SCOPE) {
+            for (int j = 0; j < stmt->stmt_count; j++) {
+                AstNode *inner = stmt->stmts[j];
+                if (inner->is_proctime && inner->type == FN_DECL) {
+                    pt_walk_stmt(inner, nullptr, true);
+                }
+            }
+        }
     }
 }
 
@@ -513,14 +542,31 @@ static bool pt_mark_owned(AstNode *stmt) {
     }
 }
 
-static void run_proctime(AstNode *program) {
+static void run_proctime(AstNode *program, bool is_module) {
     if (!global_env) global_env = env_new(nullptr);
+
+    ProcNode *saved_nodes = pt_nodes;
+    int saved_count = pt_node_count, saved_cap = pt_node_capacity;
+    auto saved_import_done = std::move(pt_import_done);
+    auto saved_node_unit = std::move(pt_node_unit);
+    FILE *saved_output = program_output;
+
+    pt_nodes = nullptr;
+    pt_node_count = pt_node_capacity = 0;
+    pt_import_done.clear();
+    pt_node_unit.clear();
+
     pt_collect_decls(program);
     AstNode **order;
     int order_count;
     pt_toposort(&order, &order_count);
 
-    FILE *kept = open_memstream(&proctime_kept_buf, &proctime_kept_size);
+    char *local_buf = nullptr;
+    size_t local_size = 0;
+    FILE *kept = is_module
+        ? open_memstream(&local_buf, &local_size)
+        : open_memstream(&proctime_kept_buf, &proctime_kept_size);
+
     for (int i = 0; i < order_count; i++) {
         if (pt_node_unit.count(order[i]) && pt_node_unit[order[i]]->program->is_proctime) continue;
         char *entry_buf = nullptr;
@@ -559,11 +605,22 @@ static void run_proctime(AstNode *program) {
                 env_define(global_env, order[i]->name, order[i]->len, make_null(), true);
             }
         }
-        
+
         fclose(program_output);
         if (keep) fwrite(entry_buf, 1, entry_size, kept);
         free(entry_buf);
     }
+
     fclose(kept);
-    program_output = nullptr;
+    if (is_module) {
+        if (local_size > 0) fwrite(local_buf, 1, local_size, saved_output ? saved_output : stdout);
+        free(local_buf);
+    }
+
+    program_output = saved_output;
+    pt_nodes = saved_nodes;
+    pt_node_count = saved_count;
+    pt_node_capacity = saved_cap;
+    pt_import_done = std::move(saved_import_done);
+    pt_node_unit = std::move(saved_node_unit);
 }

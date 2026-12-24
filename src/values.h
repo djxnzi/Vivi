@@ -13,9 +13,9 @@ static bool type_is_void(AstNode *rt);
 static bool return_type_matches(AstNode *return_type, Value result, Value *out, bool loose = true);
 static Value eval_math(TokenType op, Value l, Value r);
 static Value eval_concat(Value l, Value r);
+static bool str_append_inplace(Value *slot, Value rhs);
 static void array_needs_capacity(ObjArray *a, int needed);
 static void* grow_array(void *arr, int count, int *capacity, size_t elem_size, int min_cap);
-static int array_find_index(ObjArray *a, long target);
 void value_print(Value v, FILE *out = stdout);
 
 static Value make_null();

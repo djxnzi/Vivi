@@ -5,13 +5,12 @@ static Env* env_new(Env *parent) {
     env->capacity = 0;
     env->parent = parent;
     env->defers = nullptr;
+    env->defer_envs = nullptr;
     env->defer_count = 0;
     env->defer_capacity = 0;
     env->uses = nullptr;
     env->use_count = 0;
     env->use_capacity = 0;
-    env->caller = nullptr;
-    env->call_name = nullptr;
     env->call_name_len = 0;
     env->call_line = 0;
     env->call_col = 0;
@@ -48,7 +47,8 @@ static Value value_copy(Value v, bool own) {
             ObjStr *src = (ObjStr*)v.as.obj;
             ObjStr *dst = (ObjStr*)alloc(sizeof(ObjStr));
             *dst = *src;
-            dst->chars = (const char*)memcpy(alloc(src->len), src->chars, src->len);
+            dst->cap = src->len;
+            dst->chars = (const char*)memcpy(alloc(dst->cap), src->chars, src->len);
             v.as.obj = (Obj*)dst;
             break;
         }
@@ -133,7 +133,7 @@ static void value_drop(Value v) {
 
     if (v.type == ValueType::Str || v.type == ValueType::Rune) {
         ObjStr *s = (ObjStr*)v.as.obj;
-        pending_push((void*)s->chars, s->len, born);
+        pending_push((void*)s->chars, s->cap, born);
     } else if (v.type == ValueType::Array) {
         ObjArray *a = (ObjArray*)v.as.obj;
         for (int i = 0; i < a->count; i++) { value_drop(a->keys[i]); value_drop(a->items[i]); }
@@ -178,9 +178,13 @@ static void env_drop(Env *env) {
         if (closes_over(e->value, env)) ((ObjFn*)e->value.as.obj)->closure = nullptr;   // uncounted, and dies with env
         value_drop(e->value);
     }
+    for (int i = 0; i < env->defer_count; i++) {
+        if (env->defer_envs[i]) pending_push(env->defer_envs[i], release, epoch);
+    }
     if (env->parent) pending_push(env->parent, release, epoch);
     if (env->entries) pending_push(env->entries, sizeof(EnvEntry) * env->capacity, epoch);
     if (env->defers) pending_push(env->defers, sizeof(AstNode*) * env->defer_capacity, epoch);
+    if (env->defer_envs) pending_push(env->defer_envs, sizeof(Env*) * env->defer_capacity, epoch);
     pending_push(env, sizeof(Env), epoch);
 }
 

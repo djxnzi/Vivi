@@ -77,6 +77,13 @@ free(p)
 free(p)
 ", 134, "double free")
 
+    expect_ok("core_memory_free_unmaps_large", "
+#import \"core/memory\"
+p := malloc(2000000)
+free(p)
+println(.LARGE_FREE)
+", "0")
+
     expect_ok("arena_large_strings_over_64kb", "
 make_big :: (n_doubles) \{
     s := \"abcdefgh\"

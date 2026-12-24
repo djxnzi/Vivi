@@ -23,6 +23,7 @@ static Value builtin_len(ObjFn *fn, Value *args);
 static Value builtin_get(ObjFn *fn, Value *args);
 static Value builtin_set(ObjFn *fn, Value *args);
 static Value builtin_trunc(ObjFn *fn, Value *args);
+static Value builtin_swap(ObjFn *fn, Value *args);
 static Value builtin_cast(ObjFn *fn, Value *args);
 static Value builtin_mmap(ObjFn *fn, Value *args);
 static Value builtin_munmap(ObjFn *fn, Value *args);
@@ -49,6 +50,7 @@ static const Builtin builtin_table[] = {
     { "_get",       2, builtin_get },
     { "_set",       3, builtin_set },
     { "_trunc",     2, builtin_trunc },
+    { "_swap",      3, builtin_swap },
     { "_cast",      3, builtin_cast },
     { "_read",      2, builtin_read },
     { "_open",      2, builtin_open },

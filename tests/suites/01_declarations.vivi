@@ -104,6 +104,12 @@ f := () \{
 \}
 ", 2, "Can't redeclare 'K'")
 
+    expect_err("top_level_immut_fn_param_shadows_immut", "
+K :: 5
+f :: (K) \{ return K * 2 \}
+println(f(3))
+", 2, "Can't redeclare 'K'")
+
     expect_err("mut_redecl_same_scope", "
 x := 1
 x := 2

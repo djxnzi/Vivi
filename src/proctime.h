@@ -34,4 +34,4 @@ static void pt_check_expr(AstNode *e);
 static void pt_walk_stmt(AstNode *stmt, AstNode *owner_try, bool checking);
 static void pt_check_structure(AstNode *program);
 static void pt_add_field_nodes(const char *name, int len, AstNode *lit, AstNode *decl);
-static void run_proctime(AstNode *program);
+static void run_proctime(AstNode *program, bool is_module = false);

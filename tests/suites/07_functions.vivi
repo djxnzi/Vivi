@@ -91,5 +91,32 @@ void main :: (argc, argv) \{
 \}
 ", "top\nmain true")
 
+    expect_err("top_level_immut_fn_body_undef_prerun", "
+f :: () \{ return nope_never_declared \}
+println(\"ran\")
+", 2, "'nope_never_declared' is not declared")
+
+    expect_ok("top_level_immut_fn_sees_later_mut_global", "
+get_g :: () \{ return g \}
+g := 42
+println(get_g())
+", "42")
+
+    expect_err("top_level_immut_fn_locals_do_not_bleed", "
+f :: () \{ only_in_f := 1 \}
+g :: () \{ return only_in_f \}
+", 2, "'only_in_f' is not declared")
+
+    expect_err("static_fn_decl_rejected", "
+static i32 f1 :: () \{ return 7 \}
+static [i32, i32] f2 :: () \{ return 1, 2 \}
+static f3 :: () \{ return 3 \}
+static f4 := () \{ return 4 \}
+", 2, "'static' cannot be applied to function declarations.")
+
+    expect_err("local_fn_decl_rejected", "
+local i32 f :: () \{ return 7 \}
+", 2, "'local' cannot be applied to function declarations.")
+
     suite_end()
 }

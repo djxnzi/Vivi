@@ -35,6 +35,26 @@ nested[0][0] = 99
 println(empty_a, filled, nested[0][0], nested[1][0])
 ", "[null, null, null] [7, 7, 7] 99 1")
 
+    expect_ok("unsized_array_var_decl", "
+Vec2 :: \{ x: 0, y: 0 \}
+i32[] a := [1, 2, 3]
+a = [4, 5]
+i32[] bare
+bare = [9]
+Vec2[] pts := [Vec2(1, 2)]
+value[] mixed := [1, \"hi\"]
+println(a, bare, pts[0].y, mixed)
+", "[4, 5] [9] 2 [1, \"hi\"]")
+
+    expect_err("unsized_array_var_decl_mismatch", "
+i32[] a := \"nope\"
+", 1, "expected i32[], got string")
+
+    expect_err("unsized_array_reassign_elem_mismatch", "
+i32[] a := [1, 2]
+a = [1, \"bad\"]
+", 1, "expected i32[], got array")
+
     expect_ok("array_methods", "
 a := [3, 1, 2]
 a.push(4)
@@ -54,6 +74,12 @@ m := [10, \"20\", 1]
 m.sort()
 println(s, m)
 ", "[\"Apple\", \"banana\", \"cherry\"] [1, 10, \"20\"]")
+
+    expect_ok("array_sort_preserves_keys", "
+t := [\"bb\": 2, \"aa\": 1, 3]
+t.sort()
+println(t[\"bb\"], t[\"aa\"])
+", "2 1")
 
     expect_err("array_sort_invalid_elem", "
 a := [[1], [2]]

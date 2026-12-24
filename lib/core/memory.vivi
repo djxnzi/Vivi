@@ -12,7 +12,7 @@ memcpy := (dst, src, n) { return _memcpy(dst, src, n) }
 
 
 // Block layout:  [ size (8) | state (8) ] payload...
-//   state: 0 = in use, 1 = free
+//   state: 0 = in use, 1 = free, 2 = own mmap mapping
 //   free block payload word 0 = next pointer (so every payload is >= 16 bytes)
 MEMORY_DEFAULTS := {
     HEAP_PTR: 0,
@@ -141,11 +141,11 @@ malloc := (size) {
 
     total := size + 16
 
-    // owning mapping, leave the bump arena alone lol -Xansi
     if total > .CHUNK {
         p := mmap(total)
         if p == null { panic("malloc(): out of memory!!") }
         mem_write64(p, size)
+        mem_write64(p + 8, 2)
         return p + 16
     }
 
@@ -165,8 +165,15 @@ malloc := (size) {
 
 free := (ptr) {
     if ptr == null { return }
-    if mem_read64(ptr - 8) == 1 { panic("free(): double free") }
+    state := mem_read64(ptr - 8)
+    if state == 1 { panic("free(): double free") }
     size := mem_read64(ptr - 16)
-    if size < 16 or size % 16 != 0 { panic("free(): invalid pointer or corrupted header") }
+    if (state != 0 and state != 2) or size < 16 or size % 16 != 0 {
+        panic("free(): invalid pointer or corrupted header")
+    }
+    if state == 2 {
+        munmap(ptr - 16, size + 16)
+        return
+    }
     mem_release(ptr, size)
 }

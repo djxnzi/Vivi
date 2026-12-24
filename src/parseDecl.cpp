@@ -3,10 +3,12 @@ static AstNode* parse_decl(Parser *p) {
 
     AstNode *type_annotation = nullptr;
     AstNode *type_size = nullptr;
-    bool is_unsized_array = false;
-    if (at_type_annotation(p) || (check(p, TOK_IDENT) && peek_at(p, 1).type == TOK_STAR) || (is_type_name_token(p->current) && (peek_at(p, 1).type == TOK_ENUM || peek_at(p, 1).type == TOK_STRUCT))) {
+    if (at_type_annotation(p)
+        || (check(p, TOK_IDENT) && peek_at(p, 1).type == TOK_STAR)
+        || (check(p, TOK_IDENT) && peek_at(p, 1).type == TOK_LBRACKET && peek_at(p, 2).type == TOK_RBRACKET)
+        || (is_type_name_token(p->current) && (peek_at(p, 1).type == TOK_ENUM || peek_at(p, 1).type == TOK_STRUCT))) {
         type_annotation = make_ident(p->current.start, p->current.len, p->current.line, p->current.col);
-        
+
         parser_advance(p);
         if (match(p, TOK_STAR)) {
             type_annotation = make_unary(TOK_STAR, type_annotation, p->previous.line, p->previous.col);
@@ -14,7 +16,7 @@ static AstNode* parse_decl(Parser *p) {
             if (!check(p, TOK_RBRACKET)) {
                 type_size = parse_expression(p);
             } else {
-                is_unsized_array = true;
+                type_annotation = make_array_type(type_annotation, line, col);
             }
             expect(p, TOK_RBRACKET, "expected ']' after array size");
         }
@@ -48,7 +50,6 @@ static AstNode* parse_decl(Parser *p) {
         ? make_immut_decl(name, name_len, has_type_annotation, type_annotation, value, line, col)
         : make_mut_decl(name, name_len, has_type_annotation, type_annotation, value, line, col);
     n->type_size = type_size;
-    n->is_unsized_array = is_unsized_array;
 
     if (typed_enum) n->type_tok = TOK_ENUM;
 
