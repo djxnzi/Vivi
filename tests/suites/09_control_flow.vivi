@@ -54,6 +54,20 @@ for Color \{ ix = 99 \}
 println(a, b, inst.x, inst.y, Color.Red)
 ", "[10, 20, 30] [6, 7, 8] 4 6 0")
 
+    expect_ok("for_in_borrowed_no_reentrant_clobber", "
+m := []
+m[\"a\"] = \{ paused: false, n: 0 \}
+for k, co in m \{
+    m[\"a\"].paused = true
+    co.n += 1
+\}
+for m \{
+    m[\"a\"].n += 10
+    ix.n += 1
+\}
+println(m[\"a\"].paused, m[\"a\"].n)
+", "true 12")
+
     expect_ok("switch_value_range_type_fallthrough_guard", "
 Vec2 :: \{ x: 0, y: 0 \}
 classify :: (v) \{

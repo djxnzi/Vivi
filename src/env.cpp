@@ -124,10 +124,9 @@ static void value_drop(Value v) {
         default: return;
     }
 
-    if (!v.as.obj->refcount) return;
+    if (!v.as.obj->refcount || --v.as.obj->refcount > 0) return;
 
     long born = v.as.obj->born;
-    v.as.obj->refcount = 0;
 
     pending_push(v.as.obj, size, born);
 

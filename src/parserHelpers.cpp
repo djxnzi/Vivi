@@ -117,10 +117,14 @@ static bool is_type_name_token(Token t) {
 
 static bool at_type_annotation(Parser *p) {
     if (is_type_keyword(p->current.type) || check(p, TOK_ENUM) || check(p, TOK_STRUCT)) return true;
-    if (check(p, TOK_IDENT) && peek_at(p, 1).type == TOK_IDENT) return true;
+    if (check(p, TOK_IDENT)) {
+        TokenType next = peek_at(p, 1).type;
+        if (next == TOK_IDENT || next == TOK_ELLIPSES) return true;
+        if (next == TOK_LBRACKET && peek_at(p, 2).type == TOK_RBRACKET) return true;
+    }
     if (is_type_name_token(p->current)) {
         TokenType next = peek_at(p, 1).type;
-        if (next == TOK_LBRACKET || next == TOK_STAR || next == TOK_ELLIPSES) return true;
+        if (next == TOK_LBRACKET || next == TOK_STAR) return true;
     }
     return false;
 }
@@ -147,11 +151,26 @@ static bool check_fn(Parser *p) {
             if (t.type == TOK_RBRACKET) t = next_token(&tmp); }
     }
     if (t.type == TOK_IDENT) {
+        if (is_keyword(t.start, t.len)) return false;
         Lexer after = tmp;
-        if (next_token(&after).type == TOK_IDENT) t = next_token(&tmp);
-        t = next_token(&tmp);
-        if (t.type != TOK_IMMUT && t.type != TOK_MUT) return false;
-        t = next_token(&tmp);
+        Token n1 = next_token(&after);
+        if (n1.type == TOK_LPAREN) {
+            t = next_token(&tmp);
+        } else if (n1.type == TOK_LBRACKET && next_token(&after).type == TOK_RBRACKET) {
+            next_token(&tmp);
+            next_token(&tmp);
+            t = next_token(&tmp);
+            if (t.type == TOK_IDENT) {
+                t = next_token(&tmp);
+                if (t.type != TOK_IMMUT && t.type != TOK_MUT) return false;
+                t = next_token(&tmp);
+            }
+        } else {
+            if (n1.type == TOK_IDENT) t = next_token(&tmp);
+            t = next_token(&tmp);
+            if (t.type != TOK_IMMUT && t.type != TOK_MUT) return false;
+            t = next_token(&tmp);
+        }
     }
     if (t.type != TOK_LPAREN || t.line != p->current.line) return false;
 
@@ -176,6 +195,66 @@ static bool starts_expression(TokenType type) {
         default:
             return is_type_keyword(type);
     }
+}
+
+static bool has_closing_paren(Parser *p) {
+    int parens = 1;
+    int braces = 0;
+
+    auto step = [&](TokenType t) -> int {
+        if (t == TOK_LPAREN) parens++;
+        else if (t == TOK_RPAREN) {
+            if (--parens == 0) return 1;
+        } else if (t == TOK_LBRACE) braces++;
+        else if (t == TOK_RBRACE) {
+            if (braces == 0) return -1;
+            braces--;
+        } else if (t == TOK_EOF) return -1;
+        else if (parens == 1 && braces == 0
+                 && (t == TOK_MUT || t == TOK_IMMUT || t == TOK_SEMICOLON)) return -1;
+        return 0;
+    };
+
+    if (int r = step(p->current.type)) return r > 0;
+    for (int i = 0; i < p->lookahead_count; i++) {
+        if (int r = step(p->lookahead[i].type)) return r > 0;
+    }
+
+    for (const char *c = p->lx->cur; *c; c++) {
+        if (*c == '"' || *c == '\'') {
+            char q = *c++;
+            while (*c && *c != q) {
+                if (*c == '\\' && c[1]) c++;
+                c++;
+            }
+            if (!*c) return false;
+            continue;
+        }
+        if ((*c == '/' && c[1] == '/') || (*c == ';' && c[1] == ';')) {
+            while (*c && *c != '\n') c++;
+            if (!*c) return false;
+            continue;
+        }
+        if (*c == '/' && c[1] == '*') {
+            c += 2;
+            while (*c && !(*c == '*' && c[1] == '/')) c++;
+            if (!*c) return false;
+            c++;
+            continue;
+        }
+
+        if (*c == '(') parens++;
+        else if (*c == ')') {
+            if (--parens == 0) return true;
+        } else if (*c == '{') braces++;
+        else if (*c == '}') {
+            if (braces == 0) return false;
+            braces--;
+        } else if (parens == 1 && braces == 0) {
+            if (*c == ';' || (*c == ':' && (c[1] == '=' || c[1] == ':'))) return false;
+        }
+    }
+    return false;
 }
 
 static void sync(Parser *p) {

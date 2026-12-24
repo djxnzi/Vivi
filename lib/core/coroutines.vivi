@@ -1,0 +1,208 @@
+/*
+    Coroutines are tick driven. To use one, register a named sequence with the Coroutines manager:
+
+        Coroutines.start("hello")
+
+    And drive it by calling Coroutines.update() in your event loop.
+
+    It computes dt in seconds from Clock.MONOTONIC, or from a passable delta arg.
+    
+        Coroutines.update(f64 delta := null)
+
+    Starting another coroutine inside a callback is safe and starts running on the next update().
+
+        Coroutines.start("seq1",
+            once(0, () {
+                Coroutines.start("seq2",
+                    once(0, () {}),
+                )
+            }),
+        )
+
+    Coroutines also don't munch scope, so you can pull in outer variables.
+
+        test := "String"
+        Coroutines.start("seq1",
+            once(0, () {
+                println(test)
+            }),
+        )
+
+    -----
+    
+    Coroutines.start("name", once(f64 wait, callback))
+        once() Fires its callback on its first tick, then waits for the supplied time.
+
+        Advances immediately if wait <= 0. Passing null, eg once(0.5, null) is a raw delay.
+    
+    Coroutines.start("name", repeat(f64 wait, callback))
+        repeat() fires its callback every tick until its timer runs out, then advances.
+
+    Coroutines.exists(string key) -> bool
+        Returns true while key exists.
+        
+        Coroutines auto cleanup, so it's false if it's not active.
+
+    Coroutines.yield(string key)
+        yield() pauses the coroutine.
+
+    Coroutines.resume(string key)
+        resume() resumes it, obviously. Does nothing if it's already running.
+
+    Coroutines.jump(string key, i32 stepIndex) -> i32
+        jump() moves to the stepIndex, (0..steps.len)
+
+        Resets fired timers from that step forward.
+
+        Returns stepIndex or 0 if not found/out of range.
+
+    Coroutines.skip(string key)
+        skip() is a jump to end, marking currentStep = steps.len.
+        
+*/
+
+
+#scope local {
+    #import "core/time" as _time
+}
+
+StepType :: {
+    Repeat,
+    Once
+}
+
+Step :: {
+    StepType type: StepType.Once,
+    callback: null,
+    f64 wait: 0.0,
+    bool fired: false
+}
+
+Coroutine :: {
+    string key: "",
+    steps: [],
+    timers: [],
+    currentStep: 0,
+    bool paused: false
+}
+
+repeat := (f64 wait, callback) {
+    return Step(StepType.Repeat, callback, wait, false)
+}
+
+once := (f64 wait, callback) {
+    return Step(StepType.Once, callback, wait, false)
+}
+
+CoroutineManager :: {
+    coroutines: [],
+    last_time: null,
+
+    start: (string key, Step ...) {
+        if key in self.coroutines { 
+            return
+        }
+
+        steps := []
+        timers := []
+        for i := 0; i < argc; i++ {
+            s := argv[i]
+            steps.push(s)
+            timers.push(s.wait)
+        }
+
+        self.coroutines[key] = Coroutine(key, steps, timers, 0, false)
+    },
+
+    yield: (string key) {
+        if key in self.coroutines {
+            self.coroutines[key].paused = true
+        }
+    },
+
+    resume: (string key) {
+        if key in self.coroutines {
+            self.coroutines[key].paused = false
+        }
+    },
+
+    exists: [bool](string key) {
+        if key not in self.coroutines { return false }
+        return self.coroutines[key].currentStep < self.coroutines[key].steps.len
+    },
+
+    jump: [i32](string key, i32 stepIndex) {
+        if key not in self.coroutines { return 0 }
+
+        if stepIndex >= 0 and stepIndex <= self.coroutines[key].steps.len {
+            self.coroutines[key].currentStep = stepIndex
+            for i := stepIndex; i < self.coroutines[key].steps.len; i++ {
+                self.coroutines[key].steps[i].fired = false
+                self.coroutines[key].timers[i] = self.coroutines[key].steps[i].wait
+            }
+            return stepIndex
+        } else {
+            println("index out of range")
+            return 0
+        }
+    },
+
+    skip: (string key) {
+        if key not in self.coroutines { return }
+        self.coroutines[key].currentStep = self.coroutines[key].steps.len
+    },
+
+    update: (f64 delta := null) {
+        dt := 0.0
+        if delta == null {
+            now := _time.clock(_time.Clock.MONOTONIC)
+            if self.last_time == null {
+                self.last_time = now
+            }
+            dt = now - self.last_time
+            self.last_time = now
+        } else {
+            dt = delta
+        }
+
+        rem := self.coroutines.len
+        for k, co in self.coroutines {
+            if rem <= 0 { break }
+            rem--
+
+            if co.paused or co.currentStep >= co.steps.len {
+                continue
+            }
+
+            idx := co.currentStep
+            step_type := co.steps[idx].type
+            step_wait := co.steps[idx].wait
+            cb := co.steps[idx].callback
+
+            if step_type == StepType.Repeat {
+                if cb != null { cb() }
+            } else if !co.steps[idx].fired {
+                co.steps[idx].fired = true
+                if cb != null { cb() }
+            }
+
+            if co.currentStep != idx {
+                continue
+            }
+
+            if step_wait > 0 {
+                cur := co.currentStep
+                if cur < co.timers.len {
+                    co.timers[cur] -= dt
+                    if co.timers[cur] <= 0.0 {
+                        co.currentStep++
+                    }
+                }
+            } else {
+                co.currentStep++
+            }
+        }
+    }
+}
+
+Coroutines := CoroutineManager()

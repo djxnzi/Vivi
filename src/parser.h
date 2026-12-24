@@ -41,6 +41,7 @@ static bool is_assign_op(TokenType type);
 static bool is_type_keyword(TokenType type);
 static bool at_type_annotation(Parser *p);
 static bool check_fn(Parser *p);
+static bool has_closing_paren(Parser *p);
 static void sync(Parser *p);
 
 // Expr

@@ -675,6 +675,11 @@ static AstNode* exec_stmt(AstNode *node) {
 
                 // capture outer values
                 Value outer_i = get_implicit("i"), outer_ix = get_implicit("ix");
+                EnvEntry *outer_ixe = env_find_local(global_env, "ix", 2);
+                bool outer_borrowed = outer_ixe ? outer_ixe->borrowed : false;
+                if (outer_i.type == ValueType::Int && !outer_borrowed) {
+                    outer_ix = value_copy(outer_ix, false);
+                }
 
                 LoopFrame frame;
                 frame.var_count = 0;
@@ -689,29 +694,36 @@ static AstNode* exec_stmt(AstNode *node) {
                 }
                 loop_stack_push(frame);
 
+                bool mut_st = st && !st->ns_env && !(node->iterable->type == IDENT && names_struct(node->iterable->name, node->iterable->len));
                 AstNode *result = nullptr;
                 Scope scope = scope_open();
                 for (long k = 0; k < (range ? hi - lo + 1 : arr ? arr->count : st ? st->count : str->len); k++) {
                     scope_reset(&scope);
-                    Value made = range ? make_int(lo + k) : str ? make_rune(str->chars + k, 1) : make_null();
-                    Value *item = arr ? &arr->items[k]
-                                : st  ? struct_field_slot(iterable, st->fields[k].name, st->fields[k].len)
-                                :       &made;
+                    Value made = range ? make_int(lo + k)
+                               : str   ? make_rune(str->chars + k, 1)
+                               : (st && !mut_st) ? value_copy(*struct_field_slot(iterable, st->fields[k].name, st->fields[k].len), false)
+                               : make_null();
+                    Value *item = arr    ? &arr->items[k]
+                                : mut_st ? struct_field_slot(iterable, st->fields[k].name, st->fields[k].len)
+                                :          &made;
 
                     bind_implicits(global_env, nullptr, false, item, (int)k);
 
                     AstNode *signal = exec_stmt(node->body);
 
-                    // write back
-                    if (arr && k < arr->count) {
-                        Value ix = value_copy(get_implicit("ix"), arr->obj.refcount);
-                        value_drop(arr->items[k]);
-                        arr->items[k] = ix;
-                    }
-                    if (st && !st->ns_env && k < st->count && !(node->iterable->type == IDENT && names_struct(node->iterable->name, node->iterable->len))) {
-                        Value ix = value_copy(get_implicit("ix"), st->obj.refcount);
-                        value_drop(st->fields[k].value);
-                        st->fields[k].value = ix;
+                    // write back only if ix was reassigned
+                    EnvEntry *ixe = env_find_local(global_env, "ix", 2);
+                    if (ixe && !ixe->borrowed) {
+                        if (arr && k < arr->count) {
+                            Value ix = value_copy(ixe->value, arr->obj.refcount);
+                            value_drop(arr->items[k]);
+                            arr->items[k] = ix;
+                        }
+                        if (mut_st && k < st->count) {
+                            Value ix = value_copy(ixe->value, st->obj.refcount);
+                            value_drop(st->fields[k].value);
+                            st->fields[k].value = ix;
+                        }
                     }
 
                     if (signal) {
@@ -724,6 +736,12 @@ static AstNode* exec_stmt(AstNode *node) {
                 loop_stack_count--;
                 if (outer_i.type == ValueType::Int) {
                     bind_implicits(global_env, nullptr, false, &outer_ix, (int)outer_i.as.i);
+                    if (!outer_borrowed) {
+                        env_define(global_env, "ix", 2, outer_ix, false);
+                    }
+                } else {
+                    EnvEntry *ixe = env_find_local(global_env, "ix", 2);
+                    if (ixe && ixe->borrowed) { ixe->value = make_null(); ixe->borrowed = false; }
                 }
                 return result;
             }
@@ -769,22 +787,33 @@ static AstNode* exec_stmt(AstNode *node) {
 
             if (iterable.type == ValueType::Struct) {
                 ObjStruct *s = (ObjStruct*)iterable.as.obj;
+                bool mut_st = !s->ns_env && !(node->iterable->type == IDENT && names_struct(node->iterable->name, node->iterable->len));
+                const char *vname = single ? node->key_name : node->val_name;
+                int vlen = single ? node->key_len : node->val_len;
+
+                AstNode *result = nullptr;
                 Scope scope = scope_open();
                 for (int i = 0; i < s->count; i++) {
                     scope_reset(&scope);
-                    if (single) {
-                        env_define(global_env, node->key_name, node->key_len, *struct_field_slot(iterable, s->fields[i].name, s->fields[i].len), false);
-                    } else {
+                    Value *slot = struct_field_slot(iterable, s->fields[i].name, s->fields[i].len);
+                    if (!single) {
                         Value key_val = make_str(s->fields[i].name, s->fields[i].len);
                         env_define(global_env, node->key_name, node->key_len, key_val, false);
-                        env_define(global_env, node->val_name, node->val_len, *struct_field_slot(iterable, s->fields[i].name, s->fields[i].len), false);
+                    }
+                    if (mut_st) {
+                        if (env_define(global_env, vname, vlen, make_null(), false)) {
+                            EnvEntry *ve = env_find_local(global_env, vname, vlen);
+                            ve->value = *slot;
+                            ve->borrowed = true;
+                        }
+                    } else {
+                        env_define(global_env, vname, vlen, *slot, false);
                     }
                     AstNode *signal = exec_stmt(node->body);
 
-                    Value v;
-                    if (!s->ns_env && i < s->count && !(node->iterable->type == IDENT && names_struct(node->iterable->name, node->iterable->len)) &&
-                        env_get(global_env, single ? node->key_name : node->val_name, single ? node->key_len : node->val_len, &v)) {
-                        v = value_copy(v, s->obj.refcount);
+                    EnvEntry *ve = env_find_local(global_env, vname, vlen);
+                    if (mut_st && i < s->count && ve && !ve->borrowed) {
+                        Value v = value_copy(ve->value, s->obj.refcount);
                         value_drop(s->fields[i].value);
                         s->fields[i].value = v;
                     }
@@ -792,12 +821,14 @@ static AstNode* exec_stmt(AstNode *node) {
                     if (signal) {
                         if (signal->type == BREAK_STMT) break;
                         if (signal->type == CONTINUE_STMT) continue;
-                        loop_stack_count--;
-                        return signal;
+                        result = signal;
+                        break;
                     }
                 }
+                EnvEntry *ve = env_find_local(global_env, vname, vlen);
+                if (ve && ve->borrowed) { ve->value = make_null(); ve->borrowed = false; }
                 loop_stack_count--;
-                return nullptr;
+                return result;
             }
 
             if (iterable.type == ValueType::Str || iterable.type == ValueType::Rune) {
@@ -829,24 +860,30 @@ static AstNode* exec_stmt(AstNode *node) {
                 loop_stack_count--;
                 return nullptr;
             }
+
             ObjArray *a = (ObjArray*)iterable.as.obj;
             long seen = 0;
+            const char *vname = single ? node->key_name : node->val_name;
+            int vlen = single ? node->key_len : node->val_len;
 
+            AstNode *result = nullptr;
             Scope scope = scope_open();
             for (int i = 0; i < a->count; i++) {
                 scope_reset(&scope);
-                if (single) {
-                    env_define(global_env, node->key_name, node->key_len, a->items[i], false);
-                } else {
+                if (!single) {
                     Value key_val = (a->keys[i].type != ValueType::Null) ? a->keys[i] : make_int(seen++);
                     env_define(global_env, node->key_name, node->key_len, key_val, false);
-                    env_define(global_env, node->val_name, node->val_len, a->items[i], false);
+                }
+                if (env_define(global_env, vname, vlen, make_null(), false)) {
+                    EnvEntry *ve = env_find_local(global_env, vname, vlen);
+                    ve->value = a->items[i];
+                    ve->borrowed = true;
                 }
                 AstNode *signal = exec_stmt(node->body);
 
-                Value v;
-                if (i < a->count && env_get(global_env, single ? node->key_name : node->val_name, single ? node->key_len : node->val_len, &v)) {
-                    v = value_copy(v, a->obj.refcount);
+                EnvEntry *ve = env_find_local(global_env, vname, vlen);
+                if (i < a->count && ve && !ve->borrowed) {
+                    Value v = value_copy(ve->value, a->obj.refcount);
                     value_drop(a->items[i]);
                     a->items[i] = v;
                 }
@@ -854,12 +891,14 @@ static AstNode* exec_stmt(AstNode *node) {
                 if (signal) {
                     if (signal->type == BREAK_STMT) break;
                     if (signal->type == CONTINUE_STMT) continue;
-                    loop_stack_count--;
-                    return signal;
+                    result = signal;
+                    break;
                 }
             }
+            EnvEntry *ve = env_find_local(global_env, vname, vlen);
+            if (ve && ve->borrowed) { ve->value = make_null(); ve->borrowed = false; }
             loop_stack_count--;
-            return nullptr;
+            return result;
         }
 
         case SWITCH_STMT: {
@@ -878,7 +917,8 @@ static AstNode* exec_stmt(AstNode *node) {
                 ObjArray *a = (ObjArray*)g.as.obj;
                 guard_ok = false;
                 for (int i = 0; i < a->count; i++) {
-                    if (values_equal(a->items[i], scrutinee)) { guard_ok = true; break; }
+                    Value entry = (a->keys[i].type != ValueType::Null) ? a->keys[i] : a->items[i];
+                    if (values_equal(entry, scrutinee)) { guard_ok = true; break; }
                 }
             }
 

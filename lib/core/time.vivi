@@ -15,7 +15,7 @@ now := () {
 }
 
 dt := (c := clock(.MONOTONIC)) {
-    d := (c - last_time) * 1000
+    d := c - last_time
     last_time = c
     return d
 }

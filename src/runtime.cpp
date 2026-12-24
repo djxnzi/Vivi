@@ -163,6 +163,7 @@ void Vivi::sourceExec(const std::string& source, const std::string& scriptPath, 
 
         const char *saved_file = current_file;
         const char *saved_source = program_source;
+        prelude_file = heap_path;
         current_file = heap_path;
         program_source = heap_src;
 

@@ -27,7 +27,7 @@ static bool array_locate(ObjArray *a, Value idx, int *pos) {
     return true;
 }
 
-static Value* resolve_place(AstNode *node, bool create, bool *fresh) {
+static Value* resolve_place(AstNode *node, bool create, bool *fresh, bool missing_key_null) {
     if (fresh) *fresh = false;
 
     switch (node->type) {
@@ -65,7 +65,11 @@ static Value* resolve_place(AstNode *node, bool create, bool *fresh) {
                     pos = a->count++;
                     if (fresh) *fresh = true;
                 }
-                if (pos < 0) { print_err("index_not_found"); return nullptr; }
+                if (pos < 0) {
+                    if (missing_key_null && (idx.type == ValueType::Str || idx.type == ValueType::Rune)) return nullptr;
+                    print_err("index_not_found");
+                    return nullptr;
+                }
                 slot = &a->items[pos];
                 cur = *slot;
             }
@@ -185,7 +189,7 @@ static Value eval_expr(AstNode *node) {
                             arg_values = (Value*)arena_alloc(sizeof(Value) * node->arg_count);
                             for (int i = 0; i < node->arg_count; i++) arg_values[i] = eval_expr(node->args[i]);
                         }
-                        return call_method(ns_fn, recv, self, arg_values, node->arg_count, node->line, node->col);
+                        return call_method(ns_fn, recv, self, arg_values, node->arg_count, node->line, node->col, node);
                     }
                 }
 
@@ -203,26 +207,41 @@ static Value eval_expr(AstNode *node) {
                         arg_values = (Value*)arena_alloc(sizeof(Value) * node->arg_count);
                         for (int j = 0; j < node->arg_count; j++) arg_values[j] = eval_expr(node->args[j]);
                     }
-                    return call_function(fn, arg_values, node->arg_count, nullptr, node->line, node->col);
+                    return call_function(fn, arg_values, node->arg_count, nullptr, node->line, node->col, nullptr, node);
                 }
 
                 Value *field = struct_field_slot(obj, fa->field, fa->len);
                 if (field) {
+                    if (field->type == ValueType::Struct && !((ObjStruct*)field->as.obj)->ns_env) {
+                        Value made = value_copy(*field, false);
+                        ObjStruct *s = (ObjStruct*)made.as.obj;
+                        s->type_name = fa->field;
+                        s->type_name_len = fa->len;
+                        int arg = 0;
+                        for (int i = 0; i < s->count && arg < node->arg_count; i++) {
+                            if (s->fields[i].value.type == ValueType::Fn) continue;
+                            s->fields[i].value = eval_expr(node->args[arg++]);
+                        }
+                        return made;
+                    }
                     if (field->type != ValueType::Fn) {
                         print_err("not_function", fa->len, fa->field);
                         return make_null();
                     }
                     ObjFn *fn = (ObjFn*)field->as.obj;
                     FnShape shape = get_fn_shape(fn->decl);
+                    int vi = (shape.param_count > 0 && shape.params[shape.param_count - 1]->is_variadic)
+                           ? shape.param_count - 1 : -1;
                     Value *arg_values = nullptr;
                     if (node->arg_count > 0) {
                         arg_values = (Value*)arena_alloc(sizeof(Value) * node->arg_count);
                         for (int j = 0; j < node->arg_count; j++) {
-                            AstNode *ptype = (j < shape.param_count) ? shape.params[j]->type_expr : nullptr;
+                            AstNode *ptype = (vi >= 0 && j >= vi) ? shape.params[vi]->type_expr
+                                           : (j < shape.param_count) ? shape.params[j]->type_expr : nullptr;
                             arg_values[j] = eval_expected(node->args[j], ptype, fn->closure);
                         }
                     }
-                    return call_function(fn, arg_values, node->arg_count, &obj, node->line, node->col);
+                    return call_function(fn, arg_values, node->arg_count, &obj, node->line, node->col, nullptr, node);
                 }
 
                 ObjFn *method_fn = find_method(fa->field, fa->len);
@@ -232,7 +251,7 @@ static Value eval_expr(AstNode *node) {
                         arg_values = (Value*)arena_alloc(sizeof(Value) * node->arg_count);
                         for (int i = 0; i < node->arg_count; i++) arg_values[i] = eval_expr(node->args[i]);
                     }
-                    return call_method(method_fn, fa->object, obj, arg_values, node->arg_count, node->line, node->col);
+                    return call_method(method_fn, fa->object, obj, arg_values, node->arg_count, node->line, node->col, node);
                 }
                 if (obj.type == ValueType::Struct) {
                     print_err("not_method", fa->len, fa->field);
@@ -247,7 +266,7 @@ static Value eval_expr(AstNode *node) {
                 Value arg = eval_expr(node->args[0]);
                 return eval_typecast(s->chars, s->len, arg);
             }
-            if (callee.type == ValueType::Struct) {
+            if (callee.type == ValueType::Struct && !((ObjStruct*)callee.as.obj)->ns_env) {
                 Value made = value_copy(callee, false);
                 ObjStruct *s = (ObjStruct*)made.as.obj;
                 if (node->callee->type == IDENT) {
@@ -290,7 +309,7 @@ static Value eval_expr(AstNode *node) {
                     continue;
                 }
 
-                AstNode *ptype = (i < shape.param_count) ? shape.params[i]->type_expr : nullptr;
+                AstNode *ptype = (vi >= 0 && i >= vi) ? shape.params[vi]->type_expr : (i < shape.param_count) ? shape.params[i]->type_expr : nullptr;
 
                 if (!ptype && i < shape.param_count && is_flagged(shape.params[i])) {
                     ptype = shape.params[i];
@@ -304,7 +323,7 @@ static Value eval_expr(AstNode *node) {
                 }
             }
 
-            return call_function(fn, arg_values, w, nullptr, node->line, node->col);
+            return call_function(fn, arg_values, w, nullptr, node->line, node->col, nullptr, node);
         }
 
         case UNARY: {
@@ -421,7 +440,8 @@ static Value eval_expr(AstNode *node) {
                 }
                 ObjArray *a = (ObjArray*)r.as.obj;
                 for (int i = 0; i < a->count; i++) {
-                    if (values_equal(a->items[i], l)) return make_bool(true);
+                    Value entry = (a->keys[i].type != ValueType::Null) ? a->keys[i] : a->items[i];
+                    if (values_equal(entry, l)) return make_bool(true);
                 }
                 return make_bool(false);
             }
@@ -518,7 +538,7 @@ static Value eval_expr(AstNode *node) {
         }
 
         case INDEX: {
-            Value *slot = resolve_place(node);
+            Value *slot = resolve_place(node, false, nullptr, true);
             return slot ? *slot : make_null();
         }
 
@@ -703,7 +723,11 @@ static void run_defers(Env *env, int down_to = 0) {
     global_env = saved;
 }
 
-static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *self, int call_line, int call_col, Value *out_self) {
+static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *self, int call_line, int call_col, Value *out_self, AstNode *call_node) {
+    if (call_line > 0) {
+        current_line = call_line;
+        current_col = call_col;
+    }
     if (fn->is_native) {
         if (arg_count != fn->native_arity) {
             print_err("builtin_arity", fn->native_name_len, fn->native_name, fn->native_arity, arg_count);
@@ -736,26 +760,43 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
     }
     int tail_count = (vi >= 0 && arg_count > vi) ? arg_count - vi : 0;
 
+    Env *saved = global_env;
+    global_env = call_env;
+
     if (vi >= 0 && params[vi]->type_expr) {
         AstNode *param = params[vi];
         for (int j = 0; j < tail_count; j++) {
             Value pv = arg_values[vi + j];
             Value coerced;
-            if (pv.type == ValueType::Null) { print_err("param_null", param->len, param->name); return make_null(); }
-            if (!value_matches_type(param->type_expr, pv, &coerced)) { print_err("param_type_mismatch", param->len, param->name); return make_null(); }
+            if (pv.type == ValueType::Null) {
+                if (call_node && call_node->arg_count == arg_count && vi + j < call_node->arg_count) {
+                    current_line = call_node->args[vi + j]->line;
+                    current_col = call_node->args[vi + j]->col;
+                }
+                global_env = saved;
+                print_err("variadic_null", j + 1);
+                return make_null();
+            }
+            if (!value_matches_type(param->type_expr, pv, &coerced)) {
+                if (call_node && call_node->arg_count == arg_count && vi + j < call_node->arg_count) {
+                    current_line = call_node->args[vi + j]->line;
+                    current_col = call_node->args[vi + j]->col;
+                }
+                const char *tn;
+                int tl;
+                type_annotation_name(param->type_expr, &tn, &tl);
+                global_env = saved;
+                print_err("variadic_type_mismatch", j + 1, tl, tn, value_type_label(pv.type));
+                return make_null();
+            }
             arg_values[vi + j] = coerced;
         }
     }
 
     bind_implicits(call_env, self, true, vi >= 0 ? arg_values + vi : arg_values, vi >= 0 ? tail_count : arg_count);
 
-    Env *saved = global_env;
-    global_env = call_env;
-
     const char *saved_file = current_file;
     const char *saved_source = program_source;
-    current_file = fn->file;
-    program_source = fn->source;
 
     for (int i = 0; i < param_count; i++) {
         AstNode *param = params[i];
@@ -767,23 +808,37 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
         if (not_null) {
             pv = arg_values[i];
         } else if (param->value) {
+            current_file = fn->file;
+            program_source = fn->source;
             pv = eval_expected(param->value, param->type_expr);
+            current_file = saved_file;
+            program_source = saved_source;
+            if (call_line > 0) {
+                current_line = call_line;
+                current_col = call_col;
+            }
         } else if (i < arg_count) {
             pv = arg_values[i];
         } else if (is_flagged(param)) {
             pv = make_int(0);
         } else {
-            print_err("missing_arg", param->len, param->name);
-            current_file = saved_file;
-            program_source = saved_source;
             global_env = saved;
+            print_err("missing_arg", param->len, param->name);
             return make_null();
         }
 
         if (param->type_expr) {
             Value coerced;
             if (!value_matches_type(param->type_expr, pv, &coerced)) {
-                print_err("param_type_mismatch", param->len, param->name);
+                if (call_node && i < call_node->arg_count) {
+                    current_line = call_node->args[i]->line;
+                    current_col = call_node->args[i]->col;
+                }
+                const char *tn;
+                int tl;
+                type_annotation_name(param->type_expr, &tn, &tl);
+                global_env = saved;
+                print_err("param_type_mismatch", param->len, param->name, tl, tn, value_type_label(pv.type));
                 return make_null();
             }
             pv = coerced;
@@ -792,6 +847,9 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
         env_define(call_env, param->name, param->len, pv, false);
         env_set_type_annotation(call_env, param->name, param->len, param->type_expr);
     }
+
+    current_file = fn->file;
+    program_source = fn->source;
 
     AstNode *saved_return_type = return_type_expected;
     return_type_expected = shape.return_type;
@@ -872,7 +930,16 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
     if (call_env->refcount > 1) {
         for (int i = 0; i < call_env->count; i++) {
             EnvEntry *e = &call_env->entries[i];
-            if (e->borrowed) { e->value = value_copy(e->value); e->borrowed = false; }
+            if (!e->borrowed) continue;
+            bool retain_self = e->len == 4 && strncmp(e->name, "self", 4) == 0
+                && (e->value.type == ValueType::Struct || e->value.type == ValueType::Array)
+                && e->value.as.obj->refcount > 0;
+            if (retain_self) {
+                e->value.as.obj->refcount++;
+            } else {
+                e->value = value_copy(e->value);
+            }
+            e->borrowed = false;
         }
     }
     env_release(call_env);
@@ -885,9 +952,9 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
     return result;
 }
 
-static Value call_method(ObjFn *fn, AstNode *receiver_expr, Value obj, Value *arg_values, int arg_count, int line, int col) {
+static Value call_method(ObjFn *fn, AstNode *receiver_expr, Value obj, Value *arg_values, int arg_count, int line, int col, AstNode *call_node) {
     Value out_self = obj;
-    Value result = call_function(fn, arg_values, arg_count, &obj, line, col, &out_self);
+    Value result = call_function(fn, arg_values, arg_count, &obj, line, col, &out_self, call_node);
     if (receiver_expr->type == IDENT) {
         EnvEntry *e = env_find(global_env, receiver_expr->name, receiver_expr->len);
         Value cur;

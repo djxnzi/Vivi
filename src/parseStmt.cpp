@@ -448,12 +448,15 @@ static AstNode* parse_for_cstyle(Parser *p, int line, int col, bool has_parens) 
 }
 
 static AstNode* parse_for_range(Parser *p, int line, int col, bool has_parens) {
+    bool saved = p->no_fn_lit;
+    p->no_fn_lit = true;
     AstNode *start = parse_binary(p, (Precedence)(PREC_SLICE + 1));
 
     AstNode *end = nullptr;
     if (match(p, TOK_SLICE)) {
         end = parse_binary(p, (Precedence)(PREC_SLICE + 1));
     }
+    p->no_fn_lit = saved;
 
     if (has_parens) {
         expect(p, TOK_RPAREN, "expected ')' to close for-loop header");

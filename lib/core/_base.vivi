@@ -255,13 +255,24 @@ panic := (string str) {
     _set(self, i, v)
 }
 
-#method take := (i) {
+#method take := (key) {
     n := _len(self)
-    if i < 0 or i >= n { panic("take() index out of range") }
-    v := _get(self, i)
-    j := i
+    idx := -1
+    if key == string or key == rune {
+        pos := 0
+        for k, item in self {
+            if k == key { idx = pos; break }
+            pos += 1
+        }
+        if idx < 0 { return null }
+    } else {
+        idx = key
+        if idx < 0 or idx >= n { panic("take() index out of range") }
+    }
+    v := _get(self, idx)
+    j := idx
     while j < n - 1 {
-        _set(self, j, _get(self, j + 1))
+        _swap(self, j, j + 1)
         j += 1
     }
     _trunc(self, n - 1)

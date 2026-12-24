@@ -1,3 +1,0 @@
-println(expand_path("~"))
-println(expand_path("~/foo"))
-println(expand_path("/tmp"))

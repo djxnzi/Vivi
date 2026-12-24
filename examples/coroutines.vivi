@@ -1,0 +1,55 @@
+#import "core/coroutines"
+#import "core/time"
+#import "core/math"
+
+main :: () {
+    ticks := 0
+    prev_tick := 0
+
+    Coroutines.start("seq",
+        once(5, () {
+            print("\n")
+
+            println("Coroutines showcase. This message waits for 5 seconds, then runs through 6 steps and 125 ticks.")
+            println("Coroutines operate on callbacks, and it crashes loudly on syntax errors.")
+            println("You can use it to make progress bars like so, among other things:\n")
+
+            parent_step := Coroutines.coroutines["seq"].currentStep
+            Coroutines.start("seq2",
+                once(0.1, () { print("-") }),
+                once(0, () {
+                    if Coroutines.coroutines["seq"].currentStep == parent_step {
+                        Coroutines.jump("seq2", 0)
+                    } else {
+                        print("\n")
+                    }
+                }),
+            )
+        }),
+        once(1, () { println("\nStarting at step 0") }),
+        repeat(0.5, () {
+            ticks++
+            cur := ticks / 1000
+            if cur != prev_tick {
+                prev_tick = cur
+                println("Ticking {cur}")
+            }
+        }),
+        once(0, () { println("step {ticks / 1000 + 1}") }),
+        once(2, () { println("waiting for 2 seconds...")}),
+        repeat(0.5, () {
+            ticks++
+            cur := ticks / 1000
+            if cur != prev_tick {
+                prev_tick = cur
+                println("Ticking {cur}")
+            }
+        }),
+        once(0, () { println("Done. Should have finished on tick 114, cpu times may vary.")})
+    )
+
+    while Coroutines.exists("seq") {
+        Coroutines.update()
+    }
+
+}

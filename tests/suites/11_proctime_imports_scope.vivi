@@ -153,5 +153,30 @@ println(\"done\")
 println(_.secret)
 ", 2, "'_' is not declared")
 
+    expect_files_ok("namespaced_and_nested_struct_construction", [
+        ["mod.vivi", "
+Player :: \{
+    x: 0,
+    y: 0,
+    bump: () \{ self.x += 1 \}
+\}
+Vec2 :: \{ x: 0, y: 0 \}
+Outer :: \{ Inner: \{ v: 1 \} \}
+"]
+    ], "
+#import \"mod.vivi\" as m
+p := m.Player(3, 4)
+p.bump()
+i := m.Outer.Inner(9)
+println(p.x, p.y, i.v, m.Vec2(4, 4) == m.Vec2(4, 4), m.Vec2(4, 4) == \{ x: 4, y: 4 \})
+", "4 4 9 true false")
+
+    expect_files_err("calling_namespace_rejected", [
+        ["mod.vivi", "x :: 1\n"]
+    ], "
+#import \"mod.vivi\" as m
+m()
+", 1, "Value is not callable.")
+
     suite_end()
 }

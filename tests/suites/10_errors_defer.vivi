@@ -109,5 +109,20 @@ counter := 10
 println(countre)
 ", 2, "Did you mean 'counter'?")
 
+    expect_files_err("cross_file_param_error_reports_caller", [
+        ["lib.vivi", "take_num :: (f64 x) \{ return x \}\n"]
+    ], "
+#import \"lib.vivi\"
+f := () \{\}
+take_num(f)
+", 1, "main.vivi")
+
+    expect_files_err("prelude_cast_error_unwinds_to_caller", [
+        ["dummy.vivi", "x :: 1\n"]
+    ], "
+f := () \{\}
+y := f64(f)
+", 1, "main.vivi")
+
     suite_end()
 }

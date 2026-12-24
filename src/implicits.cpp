@@ -8,8 +8,9 @@ static void bind_implicits(Env *env, Value *self, bool variadic, Value *tail, in
         }
         env_define(env, implicit.name, implicit.len, make_null(), false);
         EnvEntry *e = env_find_local(env, implicit.name, implicit.len);
+
         e->value = v;
-        e->borrowed = (implicit.make != implicit_ix);
+        e->borrowed = true;
     }
 }
 
@@ -81,6 +82,6 @@ static bool implicit_i(Value *, bool variadic, Value *tail, int count, Value *ou
 
 static bool implicit_ix(Value *, bool variadic, Value *tail, int, Value *out) {
     if (variadic || !tail) return false;
-    *out = value_copy(*tail);
+    *out = *tail;
     return true;
 }

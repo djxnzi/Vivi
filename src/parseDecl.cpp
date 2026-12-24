@@ -46,6 +46,11 @@ static AstNode* parse_decl(Parser *p) {
         parser_error(p, "expected newline or ';' after declaration");
     }
 
+    if (value && value->type == FN_LIT && !value->name) {
+        value->name = name;
+        value->len = name_len;
+    }
+
     AstNode *n = is_immutable
         ? make_immut_decl(name, name_len, has_type_annotation, type_annotation, value, line, col)
         : make_mut_decl(name, name_len, has_type_annotation, type_annotation, value, line, col);
@@ -186,7 +191,9 @@ static AstNode* parse_leading_return(Parser *p) {
         return first;
     }
     if (is_type_keyword(p->current.type) || is_type_name_token(p->current) || check(p, TOK_STRUCT)
-        || (check(p, TOK_IDENT) && peek_at(p, 1).type == TOK_IDENT)) {
+        || (check(p, TOK_IDENT) && (peek_at(p, 1).type == TOK_IDENT
+            || peek_at(p, 1).type == TOK_LPAREN
+            || (peek_at(p, 1).type == TOK_LBRACKET && peek_at(p, 2).type == TOK_RBRACKET)))) {
         return parse_single_return(p);
     }
     return nullptr;
@@ -212,6 +219,8 @@ static AstNode* parse_fn(Parser *p) {
     if (name) {
         if (is_mut) {
             AstNode *lit = make_fn_lit(params, param_count, return_type, body, line, col);
+            lit->name = name;
+            lit->len = name_len;
             return make_mut_decl(name, name_len, false, nullptr, lit, line, col);
         }
         return make_fn_decl(name, name_len, params, param_count, return_type, body, line, col);

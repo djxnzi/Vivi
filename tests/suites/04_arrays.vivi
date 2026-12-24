@@ -95,5 +95,14 @@ k2 := [\"x\": 1, \"y\": 2]
 println(a == b, a == c, a != c, k1 == k2)
 ", "true false true true")
 
+    expect_ok("keyed_array_in_missing_read_and_take", "
+t := [\"a\": 10, \"bb\": 20, 99]
+println(\"a\" in t, \"bb\" in t, \"nope\" in t, 10 in t, 99 in t)
+println(t[\"nope\"], t[\"nope\"] | 42, t['z'])
+removed := t.take(\"a\")
+missing := t.take(\"nope\")
+println(removed, missing, \"a\" in t, t[\"bb\"], t.len())
+", "true true false false true\nnull 42 null\n10 null false 20 2")
+
     suite_end()
 }

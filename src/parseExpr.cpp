@@ -37,11 +37,11 @@ static AstNode* parse_primary(Parser *p) {
     if (match(p, TOK_NULL)) {
         return make_null_lit(line, col);
     }
-    if (match(p, TOK_IDENT)) {
-        return make_ident(p->previous.start, p->previous.len, line, col);
-    }
     if (!p->no_fn_lit && check_fn(p)) {
         return parse_fn_lit(p, line, col);
+    }
+    if (match(p, TOK_IDENT)) {
+        return make_ident(p->previous.start, p->previous.len, line, col);
     }
     if (is_type_keyword(p->current.type)) {
         parser_advance(p);
@@ -90,9 +90,23 @@ static AstNode* parse_postfix(Parser *p) {
             AstList args;
             ast_list_init(&args);
             if (!check(p, TOK_RPAREN)) {
-                do {
+                for (;;) {
                     ast_list_push(&args, parse_expression(p));
-                } while (match(p, TOK_COMMA));
+                    if (match(p, TOK_COMMA)) {
+                        if (check(p, TOK_RPAREN)) break;
+                        continue;
+                    }
+                    bool next_is_arg = starts_expression(p->current.type)
+                        || check(p, TOK_DOT)
+                        || check(p, TOK_TILDE);
+                    if (!check(p, TOK_RPAREN) && next_is_arg && has_closing_paren(p)) {
+                        p->had_error = true;
+                        set_error_anchor(p);
+                        print_err("missing_comma");
+                        continue;
+                    }
+                    break;
+                }
             }
             expect(p, TOK_RPAREN, "expected ')' after arguments");
 
@@ -252,6 +266,10 @@ static AstNode* parse_brace_literal(Parser *p) {
 
         AstNode *value = nullptr;
         if (match(p, TOK_COLON)) value = parse_expression(p);
+        if (value && value->type == FN_LIT && !value->name) {
+            value->name = name;
+            value->len = name_len;
+        }
 
         ast_list_push(&fields, make_field(name, name_len, type_expr, value, field_line, field_col));
         if (!match(p, TOK_COMMA)) break;

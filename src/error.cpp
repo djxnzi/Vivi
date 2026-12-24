@@ -41,6 +41,7 @@ static const char* error_category(const char *code) {
         case hash("type_mismatch"):
         case hash("param_type_mismatch"):
         case hash("variadic_type_mismatch"):
+        case hash("variadic_null"):
         case hash("wrong_return_type"):
         case hash("return_type_mismatch"):
         case hash("coerce"):
@@ -51,6 +52,7 @@ static const char* error_category(const char *code) {
             return "Type Mismatch";
 
         case hash("parse_error"):
+        case hash("missing_comma"):
         case hash("malformed_stmt"):
         case hash("local_static_decl"):
         case hash("local_static_fn"):
@@ -166,6 +168,7 @@ static void print_source_line(FILE *out, const char *src, int target_line, int c
 static void print_breadcrumb(FILE *dest, Env *env) {
     const char *names[64];
     int lens[64];
+    int lines[64];
     int count = 0;
 
     for (Env *e = env; e && e->caller && count < 64; e = e->caller) {
@@ -176,6 +179,7 @@ static void print_breadcrumb(FILE *dest, Env *env) {
             names[count] = "anon";
             lens[count] = 4;
         }
+        lines[count] = e->call_line;
         count++;
     }
     if (count == 0) return;
@@ -183,7 +187,9 @@ static void print_breadcrumb(FILE *dest, Env *env) {
     fprintf(dest, "    » traced from [");
     for (int i = count - 1; i >= 0; i--) {
         fprintf(dest, "%.*s", lens[i], names[i]);
-        if (i > 0) fprintf(dest, "() › ");
+        if (i > 0) fprintf(dest, "()");
+        if (lines[i] > 0) fprintf(dest, ":%d", lines[i]);
+        if (i > 0) fprintf(dest, " › ");
     }
     fprintf(dest, "]\n");
 }
@@ -193,38 +199,62 @@ static bool prev_was_oneline = false;
 static void write_error(FILE *dest, const char *msg, int n, const char *code, const char *hint) {
     const char *category = error_category(code);
     bool internal = is_internal_error(code);
-    const char *file = current_file ? current_file : "<unknown>";
+    const char *file = current_file;
+    const char *src = program_source;
+    int line = current_line, col = current_col;
+    Env *env = global_env;
 
-    if (category && program_source) {
+    while (prelude_file && file == prelude_file && env && env->caller && env->call_file) {
+        file = env->call_file;
+        src = env->call_source;
+        line = env->call_line;
+        col = env->call_col;
+        env = env->caller;
+    }
+    if (!file) file = "<unknown>";
+
+    if (category && src) {
         // Expanded error
         if (prev_was_oneline) fputc('\n', dest);
         prev_was_oneline = false;
         fprintf(dest, "\x1b[31m[ERROR] %s in %s\x1b[0m\n", category, file);
-        print_source_line(dest, program_source, current_line, current_col, msg, n);
+        print_source_line(dest, src, line, col, msg, n);
         if (hint) fprintf(dest, "    » try %s\n", hint);
-        print_breadcrumb(dest, global_env);
+        print_breadcrumb(dest, env);
         fprintf(dest, "\n");
     } else if (internal) {
         prev_was_oneline = true;
-        fprintf(dest, "\x1b[31m» %s:%d: [internal] %.*s\x1b[0m\n", file, current_line, n, msg);
+        fprintf(dest, "\x1b[31m» %s:%d: [internal] %.*s\x1b[0m\n", file, line, n, msg);
     } else {
         // One line error
         prev_was_oneline = true;
-        fprintf(dest, "\x1b[31m[ERROR] %s:%d: %.*s\x1b[0m", file, current_line, n, msg);
+        fprintf(dest, "\x1b[31m[ERROR] %s:%d: %.*s\x1b[0m", file, line, n, msg);
         if (hint) fprintf(dest, " %s", hint);
         fprintf(dest, "\n");
     }
 }
 
 static void build_caught_string(const char *heap, int n) {
+    const char *file = current_file;
+    int line = current_line, col = current_col;
+    Env *env = global_env;
+
+    while (prelude_file && file == prelude_file && env && env->caller && env->call_file) {
+        file = env->call_file;
+        line = env->call_line;
+        col = env->call_col;
+        env = env->caller;
+    }
+
     char *caught_buf = nullptr;
     size_t caught_size = 0;
     FILE *caught_stream = open_memstream(&caught_buf, &caught_size);
     fprintf(caught_stream, "[CAUGHT] ");
     fwrite(heap, 1, (size_t)n, caught_stream);
-    if (current_file)
-        fprintf(caught_stream, " in %s:%d:%d", current_file, current_line, current_col);
-    print_breadcrumb(caught_stream, global_env);
+    if (file) {
+        fprintf(caught_stream, " in %s:%d:%d", file, line, col);
+    }
+    print_breadcrumb(caught_stream, env);
     fclose(caught_stream);
     last_error_value = make_str(caught_buf, (int)caught_size);
 }
@@ -365,6 +395,7 @@ void print_err(const char* code, ...) {
         case hash("interpolation"):             fmt = "Invalid expression inside string interpolation"; break;
         case hash("rune_lit"):                  fmt = "Rune literal must be exactly one character, got %d at line %d"; break;
         case hash("parse_error"):               fmt = "%s (got '%.*s')"; break;
+        case hash("missing_comma"):             fmt = "expected ',' between arguments"; break;
         case hash("local_static_decl"):         fmt = "local/static must prefix a declaration (got '%.*s')"; break;
         case hash("local_static_fn"):           fmt = "'%s' cannot be applied to function declarations."; break;
 
@@ -413,8 +444,9 @@ void print_err(const char* code, ...) {
         case hash("not_method"):                fmt = "'%.*s' is not a method."; break;
         case hash("not_callable"):              fmt = "Value is not callable."; break;
         case hash("missing_arg"):               fmt = "Missing argument for parameter '%.*s'."; break;
-        case hash("param_type_mismatch"):       fmt = "Argument for parameter '%.*s' does not match declared type."; break;
-        case hash("variadic_type_mismatch"):    fmt = "Variadic argument %d does not match declared type."; break;
+        case hash("param_type_mismatch"):       fmt = "Argument for parameter '%.*s' does not match declared type (expected %.*s, got %s)."; break;
+        case hash("variadic_type_mismatch"):    fmt = "Variadic argument %d does not match declared type (expected %.*s, got %s)."; break;
+        case hash("variadic_null"):             fmt = "Variadic argument %d is typed and cannot be null."; break;
         case hash("no_return_value"):           fmt = "Function declared with '-> type' must return a value."; break;
         case hash("wrong_return_type"):         fmt = "Return value doesn't match declared return type '%.*s'."; break;
         case hash("return_type_mismatch"):      fmt = "Return value doesn't match declared return type."; break;
