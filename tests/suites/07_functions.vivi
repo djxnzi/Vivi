@@ -178,5 +178,24 @@ for 0..top(3) \{ sum += ix \}
 println(s.is_pos(5), s.make(3).y, s.pair(4)[0].x, f(9), sum)
 ", "true 6 4 10 6")
 
+    expect_ok("stack_env_overflow_default_argc_and_frame_promote", "
+many_locals := (a) \{
+    v1 := a + 1; v2 := a + 2; v3 := a + 3; v4 := a + 4
+    v5 := a + 5; v6 := a + 6; v7 := a + 7; v8 := a + 8
+    v9 := a + 9; v10 := a + 10
+    return v1 + v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9 + v10
+\}
+def_argc := (x := argc) \{ return x \}
+helper :: () \{ return 77 \}
+make_frame := () \{ h := helper \}
+mf := make_frame()
+println(many_locals(1), def_argc(), def_argc(9), mf.h())
+", "65 0 9 77")
+
+    expect_err("non_variadic_redecl_argc_rejected", "
+f := (x) \{ argc := 5; return x \}
+f(1)
+", 1, "Can't redeclare 'argc'")
+
     suite_end()
 }

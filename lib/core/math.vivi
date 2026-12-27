@@ -209,20 +209,23 @@ pow := (base, exponent) {
 }
 
 sin := (x) {
-    x = fmod(x, 2 * pi)
-    if (x < 0) { return -sin(-x) }
-    if (x > pi) { return -sin(x - pi) }
+    two_pi := 2 * pi
+    x = x - f32(i32(x / two_pi)) * two_pi
+    neg := false
+    if (x < 0) { neg = !neg; x = -x }
+    if (x > pi) { neg = !neg; x = x - pi }
     if (x > pi / 2) { x = pi - x }
     result := 0.0
     term := x
     n := 1
     sign := 1
-    while (abs(term) > epsilon) {
+    while (term > epsilon) {
         result = result + sign * term
         term = term * x * x / ((2 * n) * (2 * n + 1))
         sign = -sign
         n = n + 1
     }
+    if (neg) { return -result }
     return result
 }
 

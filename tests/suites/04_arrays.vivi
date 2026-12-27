@@ -104,5 +104,19 @@ missing := t.take(\"nope\")
 println(removed, missing, \"a\" in t, t[\"bb\"], t.len())
 ", "true true false false true\nnull 42 null\n10 null false 20 2")
 
+    expect_ok("array_sort_merge_stability_and_keys", "
+nums := []
+for i := 0; i < 40; i++ \{ nums.push(40 - i) \}
+nums.sort()
+nums.sort()
+words := [\"b\", \"B\", \"a\", \"A\"]
+for i := 0; i < 26; i++ \{ words.push(\"z\") \}
+words.sort()
+keyed := [\"hi\": 100, \"mid\": 50, \"lo\": 1]
+for i := 0; i < 25; i++ \{ keyed.push(75 - i) \}
+keyed.sort()
+println(nums[0], nums[39], words[0], words[1], words[2], words[3], keyed[\"lo\"], keyed[\"mid\"], keyed[\"hi\"])
+", "1 40 a A b B 1 50 100")
+
     suite_end()
 }

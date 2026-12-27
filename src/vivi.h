@@ -16,6 +16,7 @@
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <termios.h>
+#include <poll.h>
 #include <cstdint>
 
 namespace fs = std::filesystem;
@@ -57,7 +58,7 @@ inline std::string default_lib_dir() {
 
 // Vivi forward decl
 struct Vivi {
-    const char* version = "0.5.5-alpha";
+    const char* version = "0.6-alpha";
     std::string root_dir;
     std::string lib_dir = default_lib_dir();
     const bool exit_code_debug = false;

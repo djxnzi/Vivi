@@ -11,22 +11,22 @@ void Vivi::processFlags(int argc, char* argv[], std::string& outScriptPath, cons
     }
 
     if (argc == 1) {
+        const CliPalette &cp = cli_palette(stdout);
         printf("\n");
-printf(R"(Welcome to Vivi!
-
-Usage:
-    vivi <path>                 Accepts a folder, a *.vivi file, or . for the current directory.
-    vivi <path> -lex            Prints out the lexical analysis.
-    vivi <path> -ast            Prints out the AST tree.
-    vivi -v                     Prints out Vivi's version.
-)");
+        printf("  %s✦%s %sV I V I%s %s::%s %sv%s%s\n", cp.accb, cp.rst, cp.hi, cp.rst, cp.accb, cp.rst, cp.hi, vivi.version, cp.rst);
+        printf("  %s━━━━━━━━━━━━━━━━━━━━━━━━%s\n", cp.dim, cp.rst);
+        printf("  %s›%s %svivi <path>%s          Accepts a folder, a *.vivi file, or . for the current directory.\n", cp.acc, cp.rst, cp.hi, cp.rst);
+        printf("  %s›%s %svivi <path> -lex%s     Prints out the lexical analysis.\n", cp.acc, cp.rst, cp.hi, cp.rst);
+        printf("  %s›%s %svivi <path> -ast%s     Prints out the AST tree.\n", cp.acc, cp.rst, cp.hi, cp.rst);
+        printf("  %s›%s %svivi -v%s              Prints out Vivi's version.\n", cp.acc, cp.rst, cp.hi, cp.rst);
         printf("\n");
     }
 
     if (hasScript) {
         fs::path p(outScriptPath);
+        const CliPalette &cp = cli_palette(stderr);
         if (!fs::exists(p)) {
-            printf("Error: path '%s' does not exist.\n\n", outScriptPath.c_str());
+            fprintf(stderr, "%s×%s path '%s' does not exist.\n\n", cp.err, cp.rst, outScriptPath.c_str());
             hasScript = false;
             outScriptPath.clear();
         } else if (fs::is_directory(p)) {
@@ -43,7 +43,7 @@ Usage:
                     }
                 }
                 if (!found) {
-                    printf("Error: no .vivi file found in directory '%s'.\n\n", p.string().c_str());
+                    fprintf(stderr, "%s×%s no .vivi file found in directory '%s'.\n\n", cp.err, cp.rst, p.string().c_str());
                     hasScript = false;
                     outScriptPath.clear();
                 }
@@ -58,12 +58,12 @@ Usage:
                 }
             }
             if (p.extension() != ".vivi" && !has_shebang) {
-                printf("Error: '%s' is not a .vivi file.\n\n", outScriptPath.c_str());
+                fprintf(stderr, "%s×%s '%s' is not a .vivi file.\n\n", cp.err, cp.rst, outScriptPath.c_str());
                 hasScript = false;
                 outScriptPath.clear();
             }
         } else {
-            printf("Error: '%s' is not a valid file or directory.\n\n", outScriptPath.c_str());
+            fprintf(stderr, "%s×%s '%s' is not a valid file or directory.\n\n", cp.err, cp.rst, outScriptPath.c_str());
             hasScript = false;
             outScriptPath.clear();
         }
@@ -83,16 +83,22 @@ Usage:
         std::string value = (eqPos != std::string::npos) ? arg.substr(eqPos + 1) : "";
 
         switch (hash(key.c_str())) {
-            case hash("-v"):
-                printf("Vivi is v%s\n\n", vivi.version);
+            case hash("-v"): {
+                const CliPalette &cp = cli_palette(stdout);
+                printf("%s✦%s %sV I V I%s %s::%s %sv%s%s\n",
+                       cp.accb, cp.rst, cp.hi, cp.rst, cp.accb, cp.rst, cp.hi, vivi.version, cp.rst);
                 break;
+            }
 
             case hash("-lex"): {
                 if (!source.empty()) {
-                    printf("Lexer output:\n\n");
+                    const CliPalette &cp = cli_palette(stdout);
+                    printf("\n%s✦%s %sLEXER%s  %s%s%s\n%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n",
+                           cp.accb, cp.rst, cp.hi, cp.rst, cp.dim, outScriptPath.c_str(), cp.rst, cp.dim, cp.rst);
                     print_lexer(source);
                 } else {
-                    printf("Error: no source to lex.\n\n");
+                    const CliPalette &cp = cli_palette(stderr);
+                    fprintf(stderr, "%s×%s no source to lex.\n\n", cp.err, cp.rst);
                 }
                 outScriptPath.clear();
                 break;
@@ -113,14 +119,18 @@ Usage:
                     find_keywords(source.c_str());
                     AstNode *program = parse_program(&p);
                     if (p.had_error) {
-                        printf("\nParsing finished with errors.\n\n");
+                        const CliPalette &cp = cli_palette(stderr);
+                        fprintf(stderr, "\n%s×%s parsing finished with errors.\n\n", cp.err, cp.rst);
                     } else {
-                        printf("AST output:\n\n");
+                        const CliPalette &cp = cli_palette(stdout);
+                        printf("\n%s✦%s %sAST%s  %s%s%s\n%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n",
+                               cp.accb, cp.rst, cp.hi, cp.rst, cp.dim, outScriptPath.c_str(), cp.rst, cp.dim, cp.rst);
                         print_ast(program, 0);
                         printf("\n");
                     }
                 } else {
-                    printf("Error: no source to parse.\n\n");
+                    const CliPalette &cp = cli_palette(stderr);
+                    fprintf(stderr, "%s×%s no source to parse.\n\n", cp.err, cp.rst);
                 }
                 outScriptPath.clear();
                 break;
@@ -128,7 +138,8 @@ Usage:
 
             default:
                 if (key.size() >= 2 && key[0] == '-' && key[1] == '-') {
-                    printf("Unknown flag %s, ignoring.\n\n", argv[i]);
+                    const CliPalette &cp = cli_palette(stderr);
+                    fprintf(stderr, "%s◇%s unknown flag %s, ignoring.\n", cp.warn, cp.rst, argv[i]);
                 }
                 break;
         }
@@ -197,14 +208,16 @@ void Vivi::sourceExec(const std::string& source, const std::string& scriptPath, 
 
     if (pending_errors) {
         fclose(pending_errors);
-        fwrite(pending_errors_buf, 1, pending_errors_size, stdout);
+        fwrite(pending_errors_buf, 1, pending_errors_size, stderr);
         free(pending_errors_buf);
     }
 
     if (error_count == 0) {
         run_program(program, scriptArgCount + 1, argv, source.c_str());
     } else {
-        printf("\n\%d error(s) found; not running.\n\n", error_count);
+        const CliPalette &cp = cli_palette(stderr);
+        fprintf(stderr, "\n%s×%s %s%d error(s) found%s %s:: not running.%s\n\n",
+                cp.err, cp.rst, cp.hi, error_count, cp.rst, cp.dim, cp.rst);
         exit(CODE_USAGE);
     }
 }
@@ -270,7 +283,8 @@ void Vivi::run(int argc, char* argv[]) {
     if (!scriptPath.empty()) {
         std::string source;
         if (!read_file(scriptPath.c_str(), source)) {
-            printf("Error: could not open '%s'", scriptPath.c_str());
+            const CliPalette &cp = cli_palette(stderr);
+            fprintf(stderr, "%s×%s could not open '%s'\n", cp.err, cp.rst, scriptPath.c_str());
             return;
         }
         sourceExec(source, scriptPath, scriptArgs, scriptArgCount);

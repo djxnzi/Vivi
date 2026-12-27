@@ -3,9 +3,10 @@
 // jsonpassc : json passing check
 
 #import "core/json"
+#import "style/style.vivi"
 
 stats := [0, 0]
-println("json tests")
+ui_banner("json checks")
 
 fix := (s) {
     out := ""
@@ -34,10 +35,10 @@ len_of := (v) {
 check := (name, got, want) {
     if string(got) == string(want) {
         stats[0] += 1
-        println("PASS", name)
+        ui_ok_line(name)
     } else {
         stats[1] += 1
-        println("FAIL", name, "-> got:", got, "want:", want)
+        ui_err_line(name, "got: " ~ string(got) ~ " · want: " ~ string(want))
     }
 }
 
@@ -45,10 +46,10 @@ check_err := (name, text) {
     r := json_parse(text)
     if r == null and json_error() != null {
         stats[0] += 1
-        println("PASS", name, "->", json_error())
+        ui_ok_line(name, json_error())
     } else {
         stats[1] += 1
-        println("FAIL", name, "-> expected an error, got:", r)
+        ui_err_line(name, "expected an error, got: " ~ string(r))
     }
 }
 
@@ -106,8 +107,7 @@ check_err("missing comma",       "[1 2]")
 check_err("lone minus",          "-")
 check_err("non-string input",    5)
 
-println("")
-println("passed:", stats[0], "failed:", stats[1])
+ui_summary(stats[0], stats[1])
 if stats[1] > 0 {
     exit(1)
 }

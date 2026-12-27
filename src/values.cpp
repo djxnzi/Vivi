@@ -424,15 +424,26 @@ static Value eval_concat(Value l, Value r) {
     return make_str(buf, total);
 }
 
-static bool str_append_inplace(Value *slot, Value rhs) {
+static bool str_append_inplace(Value *slot, Value *parts, int count) {
     if (slot->type != ValueType::Str || !slot->as.obj->refcount) return false;
     ObjStr *a = (ObjStr*)slot->as.obj;
-    Value rs = make_str_from_value(rhs);
-    ObjStr *b = (ObjStr*)rs.as.obj;
-    if (b->len == 0) return true;
 
-    int add = b->len;
-    int total = a->len + add;
+    const char *stack_ptrs[16];
+    int stack_lens[16];
+    const char **ptrs = count <= 16 ? stack_ptrs : (const char**)arena_alloc(sizeof(const char*) * count);
+    int *lens = count <= 16 ? stack_lens : (int*)arena_alloc(sizeof(int) * count);
+
+    long add = 0;
+    for (int i = 0; i < count; i++) {
+        Value rs = make_str_from_value(parts[i]);
+        ObjStr *b = (ObjStr*)rs.as.obj;
+        ptrs[i] = b->chars;
+        lens[i] = b->len;
+        add += b->len;
+    }
+    if (add == 0) return true;
+
+    long total = (long)a->len + add;
     if (total > a->cap) {
         long new_cap = a->cap < 32 ? 32 : (long)a->cap * 2;
         if (new_cap < total) new_cap = total;
@@ -443,8 +454,15 @@ static bool str_append_inplace(Value *slot, Value rhs) {
         a->chars = buf;
         a->cap = (int)new_cap;
     }
-    memcpy((char*)a->chars + a->len, b->chars, add);
-    a->len = total;
+
+    int write = a->len;
+    for (int i = 0; i < count; i++) {
+        if (lens[i] > 0) {
+            memcpy((char*)a->chars + write, ptrs[i], lens[i]);
+            write += lens[i];
+        }
+    }
+    a->len = write;
     return true;
 }
 

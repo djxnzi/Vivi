@@ -1,3 +1,17 @@
+struct CliPalette {
+    const char *rst;
+    const char *hi;
+    const char *mid;
+    const char *dim;
+    const char *acc;
+    const char *accb;
+    const char *ok;
+    const char *warn;
+    const char *err;
+};
+
+static const CliPalette& cli_palette(FILE *out);
+
 static const char* exit_code(int code);
 static const char* op_symbol(TokenType op);
 void print_err(const char* code, ...);

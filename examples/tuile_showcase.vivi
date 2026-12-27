@@ -1,0 +1,138 @@
+// just a test this should basically poke at everything.
+#import "core/tuile"
+
+tui_init()
+
+crash := ""
+try {
+    // background layer, no border hopefully no ansi bullshid
+    bg := tui_box(TuiKind.Text, "", 1, 1, TUI_W, TUI_H)
+    tui_set_border(bg, TuiBorder.None)
+    tui_set_style(bg, "30;46", "36")
+    tui_set_layer(bg, TuiLayer.Background)
+    tui_set_text(bg, " tab: focus  ctrl+l: lock  esc: unlock/close  ctrl+c: quit")
+
+    // even split: list on the left, input log on the right
+    menu := tui_box(TuiKind.List, "Tests", 1, 2, 8, 3)
+    log := tui_box(TuiKind.Input, "Log", 1, 2, 8, 3)
+    tui_split(menu, log, 1, 2, 0, 0)
+    tui_set_resizable(menu, true)
+    tui_set_grab(menu, "edge", "r")     // whole right bar, width only lol
+    tui_set_items(menu, [
+        "Append a line",
+        "Append 50 lines",
+        "Jump to top",
+        "Clear log",
+        "Next border",
+        "Toggle color",
+        "Toggle move/resize",
+        "Hide/show scratch",
+        "Close scratch",
+        "Open scratch",
+        "Open popup",
+        "Fake work",
+        "Quit"
+    ])
+    tui_set_border(log, TuiBorder.Rounded)
+    tui_append(log, "Type here and press enter. Arrows and the wheel scroll.")
+
+    // floating box over the split drag its title or corner it should move where you want it to be.
+    scratch := tui_box(TuiKind.Text, "Scratch", 8, 6, 34, 8)
+    tui_set_layer(scratch, TuiLayer.Floating)
+    tui_set_movable(scratch, true)
+    tui_set_resizable(scratch, true)
+    tui_set_text(scratch, "Drag my title to move me and my corner to resize. When focused, alt+arrows move and shift+arrows resize. This text rewraps as the width changes.")
+
+    // modal popup hidden until asked for or triggered.
+    popup := tui_box(TuiKind.Text, "Popup", 12, 8, 40, 6)
+    tui_hide(popup)
+    tui_set_border(popup, TuiBorder.Double)
+    tui_set_style(popup, "37;44", "33")
+    tui_set_layer(popup, TuiLayer.Modal)
+    tui_set_text(popup, "Input is locked to me.\nPress esc to close.")
+
+    tui_set_focus(menu)
+
+    border := TuiBorder.Single
+    color := false
+    loose := true
+    running := true
+
+    while running {
+        ev := tui_poll(500) // the higher the number the faster the poll (but slightly more costly on cpu or alot idk lol)
+
+        // log fills whatever the menu leaves behind
+        mw := tui_geom(menu)[2]
+        if mw > TUI_W - 20 {
+            tui_resize(menu, TUI_W - 20, tui_geom(menu)[3])
+            mw = tui_geom(menu)[2]
+        }
+        if tui_geom(log)[0] != mw + 1 {
+            tui_place(log, mw + 1, 2, TUI_W - mw, TUI_H - 1)
+        }
+
+        if ev.type == "submit" { tui_set_title(log, "Log, last: " ~ ev.value) }
+        if ev.type == "resize" { tui_append(log, "terminal is now {TUI_W}x{TUI_H}") }
+
+        if ev.type == "select" and ev.id == menu {
+            pick := ev.value
+            if pick == "Append a line" { tui_append(log, "Hello, Black Mage!") }
+            if pick == "Append 50 lines" {
+                for i := 1; i <= 50; i++ { tui_append(log, "line {i}: long enough that it should wrap inside a narrow box") }
+            }
+            if pick == "Jump to top" { tui_scroll_to(log, 0) }
+            if pick == "Clear log" { tui_set_text(log, "") }
+            if pick == "Next border" {
+                border++
+                if border > TuiBorder.Ascii { border = TuiBorder.None }
+                tui_set_border(scratch, border)
+            }
+            if pick == "Toggle color" {
+                color = !color
+                if color { tui_set_style(scratch, "37;45", "32") }
+                else { tui_set_style(scratch, "", "36") }
+            }
+            if pick == "Toggle move/resize" {
+                loose = !loose
+                tui_set_movable(scratch, loose)
+                tui_set_resizable(scratch, loose)
+                tui_append(log, "move/resize: " ~ string(loose))
+            }
+            if pick == "Hide/show scratch" {
+                if tui_visible(scratch) { tui_hide(scratch) } else { tui_show(scratch) }
+            }
+            if pick == "Close scratch" { tui_close(scratch) }
+            if pick == "Open scratch" { 
+                scratch = tui_box(TuiKind.Text, "Scratch", 8, 6, 34, 8)
+                tui_set_layer(scratch, TuiLayer.Floating)
+                tui_set_movable(scratch, true)
+                tui_set_resizable(scratch, true)
+                tui_set_text(scratch, "Drag my title to move me and my corner to resize. When focused, alt+arrows move and shift+arrows resize. This text rewraps as the width changes.")
+
+            }
+            if pick == "Open popup" { tui_show(popup) }
+            if pick == "Fake work" {
+                tui_set_title(menu, "Working...")
+                tui_render()     // draw now, before blocking
+                _sleep(1.0)
+                tui_set_title(menu, "Tests")
+            }
+            if pick == "Quit" { running = false }
+        }
+
+        if ev.type == "key" {
+            if ev.value == "ctrl+c" { running = false }
+            if ev.value == "esc" {
+                if ev.id == popup { tui_hide(popup) } else { tui_unlock() }
+            }
+            if ev.value == "ctrl+l" {
+                if tui_locked >= 0 { tui_unlock() } else { tui_lock(tui_focus) }
+            }
+        }
+    }
+} catch (err) {
+    crash = string(err)
+}
+
+tui_shutdown()
+if _len(crash) > 0 { println("test crashed: " ~ crash) }

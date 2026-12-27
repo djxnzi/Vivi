@@ -18,12 +18,19 @@ static void register_builtins(Env *env) {
 }
 
 static Value eval_typecast(const char *tname, int tlen, Value v, char mode) {
-    auto is_ty = [&](const char *s) { int l = (int)strlen(s); return tlen == l && strncmp(tname, s, l) == 0; };
+    int idx = type_index(tname, tlen);
+    if (idx < 0) {
+        print_err("cast_mismatch", tlen, tname);
+        return make_null();
+    }
 
-    if (is_ty("bool")) return make_bool(is_truthy(v));
-    if (is_ty("string")) return make_str_from_value(v);
+    ValueType vt = type_names[idx].vt;
+    unsigned char ty = (unsigned char)(idx + 1);
 
-    if (is_ty("rune")) {
+    if (vt == ValueType::Bool) return make_bool(is_truthy(v));
+    if (vt == ValueType::Str)  return make_str_from_value(v);
+
+    if (vt == ValueType::Rune) {
         if (v.type == ValueType::Rune) return v;
         if (v.type == ValueType::Str && ((ObjStr*)v.as.obj)->len == 1)
             return make_rune(((ObjStr*)v.as.obj)->chars, 1);
@@ -36,15 +43,14 @@ static Value eval_typecast(const char *tname, int tlen, Value v, char mode) {
         return make_null();
     }
 
-    bool to_int   = is_ty("i8") || is_ty("i16") || is_ty("i32") || is_ty("i64") ||
-                    is_ty("u8") || is_ty("u16") || is_ty("u32") || is_ty("u64");
-    bool to_float = is_ty("f32") || is_ty("f64");
+    bool to_int   = (vt == ValueType::Int);
+    bool to_float = (vt == ValueType::Float);
 
     if (to_int || to_float) {
         if (v.type == ValueType::Rune) {
             long code = (long)(unsigned char)((ObjStr*)v.as.obj)->chars[0];
-            if (to_int) return with_type(make_int(code), type_index(tname, tlen) + 1);
-            return with_type(make_float((double)code), type_index(tname, tlen) + 1);
+            if (to_int) return with_type(make_int(code), ty);
+            return with_type(make_float((double)code), ty);
         }
         char *tmp = nullptr;
         if (v.type == ValueType::Str) {
@@ -54,11 +60,12 @@ static Value eval_typecast(const char *tname, int tlen, Value v, char mode) {
             tmp[s->len] = '\0';
         }
         if (to_int) {
+            static const unsigned char u64_ty = (unsigned char)(type_index("u64", 3) + 1);
             bool have_raw = true, over = false, neg = false;
             long raw = 0;
             if (v.type == ValueType::Int) {
                 raw = v.as.i;
-                neg = raw < 0 && v.ty != type_index("u64", 3) + 1;
+                neg = raw < 0 && v.ty != u64_ty;
             } else if (v.type == ValueType::Float && v.as.f == v.as.f) {
                 neg = v.as.f < 0;
                 over = v.as.f < -0x1p63 || v.as.f >= 0x1p64;
@@ -72,9 +79,8 @@ static Value eval_typecast(const char *tname, int tlen, Value v, char mode) {
                 over = errno == ERANGE;
             } else have_raw = false;
             if (have_raw) {
-                unsigned char ty = (unsigned char)(type_index(tname, tlen) + 1);
                 Value out = with_type(make_int(raw), ty);
-                bool fits = !over && out.as.i == raw && (raw >= 0 || neg != is_ty("u64"));
+                bool fits = !over && out.as.i == raw && (raw >= 0 || neg != (ty == u64_ty));
                 if (fits || (mode == 'w' && !over)) return out;
                 if (mode == 'c') {
                     long max = (long)(~0UL >> (64 - atoi(tname + 1) + (tname[0] == 'i')));
@@ -92,7 +98,7 @@ static Value eval_typecast(const char *tname, int tlen, Value v, char mode) {
             else if (v.type == ValueType::Bool)  raw = v.as.b ? 1.0 : 0.0;
             else if (tmp)                        raw = strtod(tmp, nullptr);
             else have_raw = false;
-            if (have_raw) return with_type(make_float(raw), type_index(tname, tlen) + 1);
+            if (have_raw) return with_type(make_float(raw), ty);
         }
     }
 

@@ -98,6 +98,7 @@ struct AstNode {
     AstNode *return_type;
     AstNode *body;
     bool is_mut;
+    unsigned char fn_flags; // bit 0: scanned, bit 1: uses varargs, bit 2: can escape
 
     // Stmt
     AstNode *target;
@@ -169,6 +170,8 @@ struct Env {
     Env **defer_envs;
 
     int count, capacity;
+    int *hash_slots;
+    int hash_cap;
     int defer_count, defer_capacity;
     int use_count, use_capacity;
     int call_line, call_col;
@@ -176,6 +179,7 @@ struct Env {
     const char *call_name; int call_name_len;
     int loop_floor;
     int refcount;
+    bool on_stack, entries_inline;
 };
 
 struct StructField {

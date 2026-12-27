@@ -2,6 +2,10 @@
 #import "core/sys"
 #import "core/strings"
 #import "core/time"
+#import "../examples/style/style.vivi"
+
+UI_WIDTH        :: 64
+UI_LEADER_WIDTH :: 52
 
 g_vivi     := "./build/vivi"
 g_scratch  := "/tmp/vivi_test_suite"
@@ -39,6 +43,13 @@ harness_init :: (bin := "", filter := "", quiet := false) {
     g_quiet = quiet
     g_start_time = clock(.MONOTONIC)
     run("rm -rf {g_scratch} && mkdir -p {g_scratch}")
+    ui_banner("test suite", "V I V I", UI_WIDTH)
+    if !g_quiet {
+        ui_kv("binary", g_vivi, 10)
+        if g_filter != "" { ui_kv("filter", g_filter, 10) }
+    } else if g_filter != "" {
+        ui_kv("filter", g_filter, 10)
+    }
 }
 
 harness_cleanup :: () {
@@ -58,8 +69,7 @@ suite_begin :: (name) {
     }
     g_suite_on = true
     if !g_quiet {
-        println("")
-        println(bold(cyan("==> {name}")))
+        ui_section(name, UI_WIDTH)
     }
     return true
 }
@@ -70,29 +80,31 @@ suite_end :: () {
         parts := ""
         if g_suite_pass > 0 { parts ~= "{g_suite_pass} passed" }
         if g_suite_bug > 0 {
-            if parts != "" { parts ~= ", " }
+            if parts != "" { parts ~= " · " }
             parts ~= "{g_suite_bug} known bugs"
         }
         if g_suite_todo > 0 {
-            if parts != "" { parts ~= ", " }
+            if parts != "" { parts ~= " · " }
             parts ~= "{g_suite_todo} todo"
         }
         if g_suite_xpass > 0 {
-            if parts != "" { parts ~= ", " }
+            if parts != "" { parts ~= " · " }
             parts ~= "{g_suite_xpass} xpass"
         }
         if g_suite_fail > 0 {
-            if parts != "" { parts ~= ", " }
+            if parts != "" { parts ~= " · " }
             parts ~= "{g_suite_fail} failed"
         }
+        if parts == "" { parts = "clean" }
+
         if g_suite_fail > 0 {
-            println(red("FAIL"), "{g_suite_name} ({parts})")
+            ui_leader("err", g_suite_name, parts, UI_LEADER_WIDTH)
         } else if g_suite_xpass > 0 {
-            println(magenta("XPASS"), "{g_suite_name} ({parts})")
+            ui_leader("warn", g_suite_name, parts, UI_LEADER_WIDTH)
         } else if g_suite_pass == 0 && (g_suite_bug > 0 || g_suite_todo > 0) {
-            println(yellow("INFO"), "{g_suite_name} ({parts})")
+            ui_leader("warn", g_suite_name, parts, UI_LEADER_WIDTH)
         } else {
-            println(green("PASS"), "{g_suite_name} ({parts})")
+            ui_leader("ok", g_suite_name, parts, UI_LEADER_WIDTH)
         }
     }
 }
@@ -100,14 +112,14 @@ suite_end :: () {
 _compact :: (text) {
     s := trim(text)
     if s == "" return "(empty)"
-    // Pull the most informative line (prefer [ERROR] or caret reason line)
+    // Pull the most informative line (prefer × diagnostic or caret reason line)
     if contains(s, "\n") {
         lines := split(s, "\n")
         first_err := ""
         caret_msg := ""
         for i := 0; i < lines.len(); i++ {
             ln := trim(lines[i])
-            if first_err == "" && contains(ln, "[ERROR]") { first_err = ln }
+            if first_err == "" && has_prefix(ln, "× ") && !contains(ln, "error(s) found") { first_err = ln }
             if caret_msg == "" && contains(ln, "ˆ") { caret_msg = ln }
         }
         if first_err != "" && caret_msg != "" { return "{first_err} | {caret_msg}" }
@@ -126,25 +138,28 @@ _record_pass :: (name) {
     g_total_pass++
     g_suite_pass++
     if !g_quiet {
-        println("  " ~ green("ok  ") ~ " " ~ name)
+        ui_ok_line(name)
     }
 }
 
 _record_fail :: (name, detail) {
     g_total_fail++
     g_suite_fail++
-    g_failures.push("[{g_suite_name}] {name}: {detail}")
-    println("  " ~ red("FAIL") ~ " " ~ name)
-    println("       " ~ detail)
+    g_failures.push(["[{g_suite_name}] {name}", detail])
+    ui_err_line(name)
+    lines := split(detail, "\n")
+    for i := 0; i < lines.len(); i++ {
+        println("    " ~ ui_dim(trim(lines[i])))
+    }
 }
 
 _record_bug :: (name, want_desc, rc, got_out) {
     g_total_bug++
     g_suite_bug++
     if !g_quiet {
-        println("  " ~ yellow("BUG ") ~ " " ~ name)
-        println("       " ~ dim("want: ") ~ _compact(want_desc))
-        println("       " ~ dim("got : ") ~ "(rc={rc}) " ~ _compact(got_out))
+        ui_warn_line(name, ui_dim("known bug"))
+        println("    " ~ ui_dim("want: ") ~ ui_mid(_compact(want_desc)))
+        println("    " ~ ui_dim("got : ") ~ ui_mid("(rc={rc}) " ~ _compact(got_out)))
     }
 }
 
@@ -152,7 +167,7 @@ _record_todo :: (name, want_desc, rc, got_out) {
     g_total_todo++
     g_suite_todo++
     if !g_quiet {
-        println("  " ~ gray("TODO") ~ " " ~ name ~ " " ~ dim("(rc={rc}: " ~ _compact(got_out) ~ ")"))
+        println("  " ~ ui_dim("◇") ~ " " ~ ui_dim(name) ~ "  " ~ ui_dim("todo · rc={rc}: " ~ _compact(got_out)))
     }
 }
 
@@ -160,16 +175,18 @@ _record_xpass :: (kind, name) {
     g_total_xpass++
     g_suite_xpass++
     g_xpasses.push("[{g_suite_name}] ({kind}) {name}")
-    println("  " ~ magenta("XPASS") ~ " " ~ name ~ " " ~ dim("(was {kind} — now passes! promote to blocking test)"))
+    println("  " ~ ui_accb("✦") ~ " " ~ ui_hi(name) ~ "  " ~ ui_acc("xpass · was {kind}, ready to promote"))
 }
 
 _count_errors :: (text) {
     if text == "" return 0
     n := 0
-    pos := index_of(text, "[ERROR]", 0)
-    while pos != -1 {
-        n++
-        pos = index_of(text, "[ERROR]", pos + 7)
+    lines := split(text, "\n")
+    for i := 0; i < lines.len(); i++ {
+        ln := trim(lines[i])
+        if has_prefix(ln, "× ") && !contains(ln, "error(s) found") {
+            n++
+        }
     }
     return n
 }
@@ -249,7 +266,7 @@ expect_err_count :: (name, code, want_code, want_count, want_sub) {
     if code_ok && errs == want_count && sub_ok {
         _record_pass(name)
     } else {
-        _record_fail(name, "rc={rc} (want {want_code}), [ERROR] count={errs} (want {want_count})\n       want substring: [{want_sub}]\n       got: [{trim(out)}]")
+        _record_fail(name, "rc={rc} (want {want_code}), error count={errs} (want {want_count})\n       want substring: [{want_sub}]\n       got: [{trim(out)}]")
     }
 }
 
@@ -396,39 +413,41 @@ expect_todo_files_err :: (name, files, main_code, want_code, want_sub) {
 harness_finish :: () {
     harness_cleanup()
     elapsed := i32((clock(.MONOTONIC) - g_start_time) * 1000)
-    total := g_total_pass + g_total_fail
 
     nonblock := ""
     if g_total_bug > 0 { nonblock ~= "{g_total_bug} known bugs" }
     if g_total_todo > 0 {
-        if nonblock != "" { nonblock ~= ", " }
+        if nonblock != "" { nonblock ~= " · " }
         nonblock ~= "{g_total_todo} todo"
     }
     if g_total_xpass > 0 {
-        if nonblock != "" { nonblock ~= ", " }
+        if nonblock != "" { nonblock ~= " · " }
         nonblock ~= "{g_total_xpass} xpass"
     }
-    suffix := (nonblock != "") ? " | {nonblock}" : ""
+    suffix := (nonblock != "") ? "{nonblock} · {elapsed} ms" : "{elapsed} ms"
 
-    println("")
-    if g_total_fail == 0 {
-        println(bold(green("ALL {g_total_pass}/{total} TESTS PASSED")) ~ suffix ~ " ({elapsed}ms)")
-    } else {
-        println(bold(red("{g_total_fail}/{total} TESTS FAILED")) ~ " ({g_total_pass} passed" ~ suffix ~ ", {elapsed}ms)")
-        println("")
-        println(bold("Failures:"))
+    if g_total_fail > 0 {
+        ui_section("failures", UI_WIDTH)
         for i := 0; i < g_failures.len(); i++ {
-            println("  - " ~ g_failures[i])
+            item := g_failures[i]
+            ui_err_line(item[0])
+            lines := split(item[1], "\n")
+            for j := 0; j < lines.len(); j++ {
+                println("    " ~ ui_dim(trim(lines[j])))
+            }
         }
     }
 
     if g_total_xpass > 0 {
-        println("")
-        println(bold(magenta("Unexpected Passes (ready to promote to blocking tests):")))
+        ui_section("unexpected passes", UI_WIDTH)
         for i := 0; i < g_xpasses.len(); i++ {
-            println("  + " ~ g_xpasses[i])
+            println("  " ~ ui_accb("✦") ~ " " ~ ui_hi(g_xpasses[i]))
         }
+        ui_try_line("promote unexpected passes to blocking tests")
     }
+
+    println("")
+    ui_summary(g_total_pass, g_total_fail, 0, suffix, UI_WIDTH)
 
     if g_total_fail == 0 { exit(0) } else { exit(1) }
 }

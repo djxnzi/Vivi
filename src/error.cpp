@@ -122,7 +122,117 @@ static bool is_internal_error(const char *code) {
     }
 }
 
+static bool detect_light_terminal() {
+    if (const char *theme = std::getenv("VIVI_THEME")) {
+        if (strcmp(theme, "light") == 0) return true;
+        if (strcmp(theme, "dark") == 0)  return false;
+    }
+
+    if (const char *fgbg = std::getenv("COLORFGBG")) {
+        const char *semi = strrchr(fgbg, ';');
+        if (semi && semi[1]) {
+            int bg = atoi(semi + 1);
+            if (bg == 7 || bg == 15) return true;
+            if ((bg >= 0 && bg <= 6) || bg == 8) return false;
+        }
+    }
+
+    if (!isatty(STDIN_FILENO)) return false;
+    const char *term = std::getenv("TERM");
+    if (!term || strcmp(term, "dumb") == 0 || strcmp(term, "linux") == 0) return false;
+
+    int fd = open("/dev/tty", O_RDWR | O_NOCTTY);
+    if (fd < 0) return false;
+
+    termios old_tio, raw_tio;
+    if (tcgetattr(fd, &old_tio) != 0) {
+        close(fd);
+        return false;
+    }
+    raw_tio = old_tio;
+    raw_tio.c_lflag &= (tcflag_t)~(ICANON | ECHO);
+    raw_tio.c_cc[VMIN] = 0;
+    raw_tio.c_cc[VTIME] = 0;
+    tcsetattr(fd, TCSANOW, &raw_tio);
+
+    static const char query[] = "\x1b]11;?\x1b\\";
+    bool is_light = false;
+    if (write(fd, query, sizeof(query) - 1) > 0) {
+        char buf[64];
+        int total = 0;
+        struct pollfd pfd = { fd, POLLIN, 0 };
+        while (total < (int)sizeof(buf) - 1 && poll(&pfd, 1, 35) > 0) {
+            ssize_t r = read(fd, buf + total, (size_t)(sizeof(buf) - 1 - total));
+            if (r <= 0) break;
+            total += (int)r;
+            buf[total] = '\0';
+            if (strchr(buf, '\x07') || strstr(buf, "\x1b\\")) break;
+        }
+        buf[total] = '\0';
+
+        const char *rgb = strstr(buf, "rgb:");
+        if (rgb) {
+            unsigned int r = 0, g = 0, b = 0;
+            int r_end = 0, g_end = 0, b_end = 0;
+            if (sscanf(rgb + 4, "%x%n/%x%n/%x%n", &r, &r_end, &g, &g_end, &b, &b_end) == 3) {
+                auto norm = [](unsigned int v, int digits) -> double {
+                    if (digits <= 2) return v / 255.0;
+                    if (digits == 3) return v / 4095.0;
+                    return v / 65535.0;
+                };
+                double lum = 0.2126 * norm(r, r_end)
+                           + 0.7152 * norm(g, g_end - r_end - 1)
+                           + 0.0722 * norm(b, b_end - g_end - 1);
+                is_light = (lum >= 0.5);
+            }
+        }
+    }
+
+    tcsetattr(fd, TCSANOW, &old_tio);
+    close(fd);
+    return is_light;
+}
+
+static const CliPalette& cli_palette(FILE *out) {
+    static const CliPalette plain = { "", "", "", "", "", "", "", "", "" };
+    static const CliPalette dark_tc = {
+        "\x1b[0m",
+        "\x1b[1m",
+        "",
+        "\x1b[2m",
+        "\x1b[38;2;151;117;166m",
+        "\x1b[38;2;151;117;166;1m",
+        "\x1b[38;2;47;107;78;1m",
+        "\x1b[38;2;220;205;147;1m",
+        "\x1b[38;2;113;49;65;1m",
+    };
+    static const CliPalette light_tc = {
+        "\x1b[0m",
+        "\x1b[1m",
+        "",
+        "\x1b[2m",
+        "\x1b[38;2;104;71;120m",
+        "\x1b[38;2;104;71;120;1m",
+        "\x1b[38;2;47;107;78;1m",
+        "\x1b[38;2;130;108;40;1m",
+        "\x1b[38;2;113;49;65;1m",
+    };
+
+    const char *no_color = std::getenv("NO_COLOR");
+    if (no_color && no_color[0] != '\0') return plain;
+
+    FILE *tty_stream = (out == pending_errors) ? stderr : out;
+    if (!tty_stream) return plain;
+    int fd = fileno(tty_stream);
+    if (fd < 0 || !isatty(fd)) return plain;
+
+    static int cached_light = -1;
+    if (cached_light < 0) cached_light = detect_light_terminal() ? 1 : 0;
+    return cached_light ? light_tc : dark_tc;
+}
+
 static void print_source_line(FILE *out, const char *src, int target_line, int col, const char *label, int label_len) {
+    const CliPalette &cp = cli_palette(out);
     const int context = 2;
     int first = target_line - context;
     if (first < 1) first = 1;
@@ -142,21 +252,24 @@ static void print_source_line(FILE *out, const char *src, int target_line, int c
         const char *end = p;
         while (*end && *end != '\n') end++;
         int len = (int)(end - p);
+        bool is_target = (line == target_line);
 
-        if (len > 0) fprintf(out, " %*d |  %.*s\n", w, line, len, p);
-        else         fprintf(out, " %*d |\n", w, line);
+        if (len > 0)
+            fprintf(out, "  %s%*d%s   %s%.*s%s\n", is_target ? cp.hi : cp.dim, w, line, cp.rst, is_target ? cp.hi : cp.mid, len, p, cp.rst);
+        else
+            fprintf(out, "  %s%*d%s\n", is_target ? cp.hi : cp.dim, w, line, cp.rst);
 
-        if (line == target_line) {
+        if (is_target) {
             if (col > 0) {
-                fprintf(out, " %*s |  ", w, "");
+                fprintf(out, "  %*s   ", w, "");
                 for (int i = 0; i < col - 1 && i < len; i++) {
                     fputc(p[i] == '\t' ? '\t' : ' ', out);
                 }
-                fprintf(out, "ˆ");
+                fprintf(out, "%sˆ", cp.err);
                 if (label) fprintf(out, " %.*s", label_len, label);
-                fputc('\n', out);
+                fprintf(out, "%s\n", cp.rst);
             } else if (label) {
-                fprintf(out, " %*s |  %.*s\n", w, "", label_len, label);
+                fprintf(out, "  %*s   %s%.*s%s\n", w, "", cp.err, label_len, label, cp.rst);
             }
         }
 
@@ -184,14 +297,15 @@ static void print_breadcrumb(FILE *dest, Env *env) {
     }
     if (count == 0) return;
 
-    fprintf(dest, "    » traced from [");
+    const CliPalette &p = cli_palette(dest);
+    fprintf(dest, "  %s› ", p.dim);
     for (int i = count - 1; i >= 0; i--) {
         fprintf(dest, "%.*s", lens[i], names[i]);
         if (i > 0) fprintf(dest, "()");
         if (lines[i] > 0) fprintf(dest, ":%d", lines[i]);
         if (i > 0) fprintf(dest, " › ");
     }
-    fprintf(dest, "]\n");
+    fprintf(dest, "%s\n", p.rst);
 }
 
 static bool prev_was_oneline = false;
@@ -213,24 +327,29 @@ static void write_error(FILE *dest, const char *msg, int n, const char *code, co
     }
     if (!file) file = "<unknown>";
 
+    const CliPalette &p = cli_palette(dest);
+
     if (category && src) {
         // Expanded error
         if (prev_was_oneline) fputc('\n', dest);
         prev_was_oneline = false;
-        fprintf(dest, "\x1b[31m[ERROR] %s in %s\x1b[0m\n", category, file);
+        if (col > 0)
+            fprintf(dest, "%s×%s %s%s%s  %s%s :: %d:%d%s\n", p.err, p.rst, p.hi, category, p.rst, p.dim, file, line, col, p.rst);
+        else
+            fprintf(dest, "%s×%s %s%s%s  %s%s :: %d%s\n", p.err, p.rst, p.hi, category, p.rst, p.dim, file, line, p.rst);
+        fprintf(dest, "%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n", p.dim, p.rst);
         print_source_line(dest, src, line, col, msg, n);
-        if (hint) fprintf(dest, "    » try %s\n", hint);
+        if (hint) fprintf(dest, "\n  %s†%s %stry:%s %s%s%s\n", p.acc, p.rst, p.hi, p.rst, p.mid, hint, p.rst);
         print_breadcrumb(dest, env);
-        fprintf(dest, "\n");
+        fputc('\n', dest);
     } else if (internal) {
         prev_was_oneline = true;
-        fprintf(dest, "\x1b[31m» %s:%d: [internal] %.*s\x1b[0m\n", file, line, n, msg);
+        fprintf(dest, "%s×%s %s%s :: %d%s  %s[internal]%s %.*s\n", p.err, p.rst, p.hi, file, line, p.rst, p.dim, p.rst, n, msg);
     } else {
         // One line error
         prev_was_oneline = true;
-        fprintf(dest, "\x1b[31m[ERROR] %s:%d: %.*s\x1b[0m", file, line, n, msg);
-        if (hint) fprintf(dest, " %s", hint);
-        fprintf(dest, "\n");
+        fprintf(dest, "%s×%s %s%s :: %d%s  %.*s\n", p.err, p.rst, p.hi, file, line, p.rst, n, msg);
+        if (hint) fprintf(dest, "  %s†%s %stry:%s %s%s%s\n", p.acc, p.rst, p.hi, p.rst, p.mid, hint, p.rst);
     }
 }
 

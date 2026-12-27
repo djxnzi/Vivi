@@ -1,0 +1,166 @@
+//   #import "style.vivi"
+//
+//   ui_banner("benchmark")
+//   ui_section("workloads")
+//   ui_ok_line("loop", "125.3 ms")
+//   ui_warn_line("alloc", "fallback path")
+//   ui_err_line("sort", "mismatch")
+//   ui_try_line("use i32(...) to cast")
+//   ui_summary(12, 1, 1, "412 ms")
+
+#scope local {
+    #import "core/io"
+    #import "core/sys"
+    #import "core/strings"
+
+    _ready := false
+    _color := false
+    _dim   := CSI ~ "2m"
+    _pal   := { acc: "", ok: "", warn: "", err: "" }
+
+    _light_palette := {
+        acc:  CSI ~ "38;2;104;71;120m",
+        ok:   CSI ~ "38;2;47;107;78m",
+        warn: CSI ~ "38;2;130;108;40m",
+        err:  CSI ~ "38;2;113;49;65m"
+    }
+
+    _dark_palette := {
+        acc:  CSI ~ "38;2;151;117;166m",    // #412752 - accent (›, †, ✦, ::)
+        ok:   CSI ~ "38;2;47;107;78m",      // #2F6B4E - ok / passed
+        warn: CSI ~ "38;2;220;205;147m",    // #DCCD93 - warning
+        err:  CSI ~ "38;2;113;49;65m"       // #512839 - error / failed
+    }
+
+    _init_palette :: () {
+        if _ready return
+        _ready = true
+
+        rc, env_raw := capture("printf '%s|%s|%s' \"$NO_COLOR\" \"$VIVI_THEME\" \"$COLORFGBG\"")
+        if rc != 0 return
+
+        parts := split(env_raw, "|")
+        no_color  := parts.len() > 0 ? parts[0] : ""
+        v_theme   := parts.len() > 1 ? parts[1] : ""
+        colorfgbg := parts.len() > 2 ? parts[2] : ""
+
+        if no_color != "" return
+        _color = true
+
+        is_light := false
+        if v_theme == "light" {
+            is_light = true
+        } else if v_theme == "dark" {
+            is_light = false
+        } else if contains(colorfgbg, ";") {
+            fg_parts := split(colorfgbg, ";")
+            bg := fg_parts[fg_parts.len() - 1]
+            if bg == "7" || bg == "15" { is_light = true }
+        }
+
+        _pal = is_light ? _light_palette : _dark_palette
+    }
+
+    _wrap :: (string code, text, bool bold := false) {
+        if !_color || (code == "" && !bold) return string(text)
+        prefix := bold ? (CSI ~ "1m" ~ code) : code
+        return prefix ~ string(text) ~ ansi_reset
+    }
+
+    _repeat_str :: (string s, i32 count) {
+        out := ""
+        for i := 0; i < count; i++ { out ~= s }
+        return out
+    }
+}
+
+ui_hi   :: (s) { _init_palette(); return _wrap("", s, true) }
+ui_mid  :: (s) { return string(s) }
+ui_dim  :: (s) { _init_palette(); return _wrap(_dim, s) }
+ui_acc  :: (s) { _init_palette(); return _wrap(_pal.acc, s) }
+ui_accb :: (s) { _init_palette(); return _wrap(_pal.acc, s, true) }
+ui_ok   :: (s) { _init_palette(); return _wrap(_pal.ok, s, true) }
+ui_warn :: (s) { _init_palette(); return _wrap(_pal.warn, s, true) }
+ui_err  :: (s) { _init_palette(); return _wrap(_pal.err, s, true) }
+
+ui_rule :: (i32 width := 48) {
+    return ui_dim(_repeat_str("━", width))
+}
+
+ui_banner :: (string subtitle := "v0.5.5-alpha", string title := "V I V I", i32 width := 48) {
+    println("")
+    println("  " ~ ui_accb("✦") ~ " " ~ ui_hi(title) ~ " " ~ ui_accb("::") ~ " " ~ ui_hi(subtitle))
+    println("  " ~ ui_rule(width))
+}
+
+ui_section :: (string title, i32 width := 48) {
+    println("")
+    println("  " ~ ui_accb("::") ~ " " ~ ui_hi(title))
+    println("  " ~ ui_rule(width))
+}
+
+ui_line :: (...) {
+    if argc == 0 { println(""); return }
+    out := "  " ~ string(argv[0])
+    for i := 1; i < argc; i++ { out ~= " " ~ string(argv[i]) }
+    println(out)
+}
+
+ui_ok_line :: (string label, detail := "") {
+    if detail != "" {
+        println("  " ~ ui_ok("✦") ~ " " ~ ui_hi(label) ~ "  " ~ ui_mid(detail))
+    } else {
+        println("  " ~ ui_ok("✦") ~ " " ~ ui_hi(label))
+    }
+}
+
+ui_warn_line :: (string label, detail := "") {
+    if detail != "" {
+        println("  " ~ ui_warn("◇") ~ " " ~ ui_hi(label) ~ "  " ~ ui_mid(detail))
+    } else {
+        println("  " ~ ui_warn("◇") ~ " " ~ ui_hi(label))
+    }
+}
+
+ui_err_line :: (string label, detail := "") {
+    if detail != "" {
+        println("  " ~ ui_err("×") ~ " " ~ ui_hi(label) ~ "  " ~ ui_err(detail))
+    } else {
+        println("  " ~ ui_err("×") ~ " " ~ ui_err(label))
+    }
+}
+
+ui_try_line :: (string hint) {
+    println("  " ~ ui_acc("†") ~ " " ~ ui_hi("try:") ~ " " ~ ui_mid(hint))
+}
+
+ui_kv :: (string key, val, i32 width := 14) {
+    pad := width - key.len()
+    if pad < 1 { pad = 1 }
+    println("  " ~ ui_acc("›") ~ " " ~ ui_mid(key ~ _repeat_str(" ", pad)) ~ ui_hi(val))
+}
+
+ui_leader :: (string status, string label, right, i32 width := 40) {
+    glyph := ui_ok("✦")
+    r_col := ui_mid(right)
+    if status == "warn" {
+        glyph = ui_warn("◇")
+        r_col = ui_warn(right)
+    } else if status == "err" {
+        glyph = ui_err("×")
+        r_col = ui_err(right)
+    }
+    dots := width - label.len()
+    if dots < 3 { dots = 3 }
+    println("  " ~ glyph ~ " " ~ ui_hi(label) ~ " " ~ ui_dim(_repeat_str("·", dots)) ~ " " ~ r_col)
+}
+
+ui_summary :: (i32 passed, i32 failed, i32 warned := 0, string suffix := "", i32 width := 48) {
+    println("  " ~ ui_rule(width))
+    line := "  " ~ ui_ok("✦ " ~ string(passed) ~ " passed")
+    if failed > 0 { line ~= "  " ~ ui_err("× " ~ string(failed) ~ " failed") }
+    if warned > 0 { line ~= "  " ~ ui_warn("◇ " ~ string(warned) ~ " warned") }
+    if suffix != "" { line ~= "  " ~ ui_accb("::") ~ " " ~ ui_dim(suffix) }
+    println(line)
+    println("")
+}

@@ -58,8 +58,14 @@ static AstNode* parse_inner(Parser *p) {
         if (match(p, TOK_NOTE)) {
             if (p->emit_notes) {
                 const char *file = current_file ? current_file : "<unknown>";
-                const char *fmt = isatty(STDERR_FILENO) ? "\x1b[36m[NOTE]  %s:%d: %.*s\x1b[0m\n" : "%s:%d: note: %.*s\n";
-                fprintf(stderr, fmt, file, p->previous.line, p->previous.len, p->previous.start);
+                if (isatty(STDERR_FILENO)) {
+                    const CliPalette &cp = cli_palette(stderr);
+                    fprintf(stderr, "%s✦%s %sNOTE%s  %s%s :: %d%s  %.*s\n",
+                            cp.accb, cp.rst, cp.hi, cp.rst, cp.dim, file, p->previous.line, cp.rst,
+                            p->previous.len, p->previous.start);
+                } else {
+                    fprintf(stderr, "%s:%d: note: %.*s\n", file, p->previous.line, p->previous.len, p->previous.start);
+                }
             }
             AstNode *n = ast_alloc(NOTE, p->previous.line, p->previous.col);
             n->text = p->previous.start;

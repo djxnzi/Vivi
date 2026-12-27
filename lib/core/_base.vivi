@@ -74,14 +74,17 @@ STD_DESCRIPTORS := {
 
 fprintf := (int fd, string fmt, ...) {
     a := 0
-    for i := 0; i < fmt.len; i++ {
-        if fmt.char_at(i) == "%" {
+    out := ""
+    fmt_len := _len(fmt)
+    for i := 0; i < fmt_len; i++ {
+        ch := rune(_get(fmt, i))
+        if ch == "%" {
             i++
-            if i >= fmt.len {
-                fprint(fd, "%")
+            if i >= fmt_len {
+                out ~= "%"
                 break
             }
-            spec := fmt.char_at(i)
+            spec := rune(_get(fmt, i))
             base := 10
             switch spec {
                 "x":
@@ -91,7 +94,7 @@ fprintf := (int fd, string fmt, ...) {
                     n := i32(argv[a])
                     a++
                     if n == 0 {
-                        fprint(fd, "0")
+                        out ~= "0"
                     }
                     is_negative := false
                     if n < 0 {
@@ -113,11 +116,11 @@ fprintf := (int fd, string fmt, ...) {
                         n = n / base
                     }
                     if is_negative {
-                        fprint(fd, "-")
+                        out ~= "-"
                     }
                     j := buf.len - 1
                     while j >= 0 {
-                        fprint(fd, string(buf[j]))
+                        out ~= buf[j]
                         j -= 1
                     }
                 "s":
@@ -126,55 +129,66 @@ fprintf := (int fd, string fmt, ...) {
                     if s == null {
                         s = "(null)"
                     }
-                    fprint(fd, string(s))
+                    out ~= string(s)
                 "c":
-                    fprint(fd, string(rune(argv[a])))
+                    out ~= rune(argv[a])
                     a++
                 "%":
-                    fprint(fd, "%")
+                    out ~= "%"
                 default:
-                    fprint(fd, "%" ~ spec)
+                    out ~= "%"
+                    out ~= spec
             }
         } else {
-            fprint(fd, string(fmt.char_at(i)))
+            out ~= ch
         }
     }
+    _write(fd, out)
 }
 
 print := (...) {
-    fprint(.STDOUT, args)
+    fprint(STD_DESCRIPTORS.STDOUT, args)
 }
 
 fprint := (int fd, ...) {
-    _write(fd, string(argv[0]))
+    out := string(argv[0])
     for i := 1; i < argc; i++ {
-        _write(fd, " " ~ string(argv[i]))
+        out ~= " "
+        out ~= string(argv[i])
     }
+    _write(fd, out)
 }
 
 println := (...) {
-    _write(.STDOUT, string(argv[0]))
+    out := string(argv[0])
     for i := 1; i < argc; i++ {
-        _write(.STDOUT, " " ~ string(argv[i]))
+        out ~= " "
+        out ~= string(argv[i])
     }
-    _write(.STDOUT, "\n")
+    out ~= "\n"
+    _write(STD_DESCRIPTORS.STDOUT, out)
 }
 
 printf := (string fmt, ...) {
-    fprintf(.STDOUT, fmt, args)
+    fprintf(STD_DESCRIPTORS.STDOUT, fmt, args)
 }
 
 eprint := (...) {
-    fprint(.STDERR, args)
+    fprint(STD_DESCRIPTORS.STDERR, args)
 }
 
 eprintln := (...) {
-    eprint(args)
-    _write(.STDERR, "\n")
+    out := string(argv[0])
+    for i := 1; i < argc; i++ {
+        out ~= " "
+        out ~= string(argv[i])
+    }
+    out ~= "\n"
+    _write(STD_DESCRIPTORS.STDERR, out)
 }
 
 eprintf := (string fmt, ...) {
-    fprintf(.STDERR, fmt, args)
+    fprintf(STD_DESCRIPTORS.STDERR, fmt, args)
 }
 
 
@@ -309,32 +323,106 @@ panic := (string str) {
     }
 
     n := _len(self)
+    all_num := true
     c := 0
     while c < n {
         e := _get(self, c)
-        if !(_is_num(e) or e == string or e == rune) {
-            panic("sort() can't order null, bool, array, struct or function values")
+        if !(e == i32 or e == f32) {
+            if !(e == string or e == rune) {
+                panic("sort() can't order null, bool, array, struct or function values")
+            }
+            all_num = false
         }
         c += 1
     }
+    if n < 2 { return }
 
-    i := 1
-    while i < n {
-        j := i - 1
-        while j >= 0 {
-            lv := _get(self, j)
-            rv := _get(self, j + 1)
-            greater := false
-            if _is_num(lv) and _is_num(rv) {
-                greater = lv > rv
-            } else {
-                greater = _text_greater(lv, rv)
+    sorted := true
+    c = 0
+    while c < n - 1 {
+        lv := _get(self, c)
+        rv := _get(self, c + 1)
+        greater := all_num ? (lv > rv) : ((_is_num(lv) and _is_num(rv)) ? (lv > rv) : _text_greater(lv, rv))
+        if greater { sorted = false; break }
+        c += 1
+    }
+    if sorted { return }
+
+    if n <= 24 {
+        i := 1
+        while i < n {
+            j := i - 1
+            while j >= 0 {
+                lv := _get(self, j)
+                rv := _get(self, j + 1)
+                greater := all_num ? (lv > rv) : ((_is_num(lv) and _is_num(rv)) ? (lv > rv) : _text_greater(lv, rv))
+                if !greater { break }
+                _swap(self, j, j + 1)
+                j -= 1
             }
-            if !greater { break }
-            _swap(self, j, j + 1)
-            j -= 1
+            i += 1
         }
-        i += 1
+        return
+    }
+
+    // Bottom-up stable merge sort over indices 0..n-1
+    idx := []
+    tmp := []
+    for k := 0; k < n; k++ {
+        _set(idx, k, k)
+        _set(tmp, k, 0)
+    }
+
+    width := 1
+    while width < n {
+        lo := 0
+        while lo < n {
+            mid := lo + width
+            if mid > n { mid = n }
+            hi := lo + width * 2
+            if hi > n { hi = n }
+            a := lo
+            b := mid
+            out := lo
+            while a < mid and b < hi {
+                lv := _get(self, idx[a])
+                rv := _get(self, idx[b])
+                greater := all_num ? (lv > rv) : ((_is_num(lv) and _is_num(rv)) ? (lv > rv) : _text_greater(lv, rv))
+                if greater {
+                    tmp[out] = idx[b]
+                    b += 1
+                } else {
+                    tmp[out] = idx[a]
+                    a += 1
+                }
+                out += 1
+            }
+            while a < mid { tmp[out] = idx[a]; a += 1; out += 1 }
+            while b < hi  { tmp[out] = idx[b]; b += 1; out += 1 }
+            lo += width * 2
+        }
+        for k := 0; k < n; k++ { idx[k] = tmp[k] }
+        width = width * 2
+    }
+
+    // Apply permutation in-place via _swap so keys move with items
+    pos := []
+    at := []
+    for k := 0; k < n; k++ {
+        _set(pos, k, k)
+        _set(at, k, k)
+    }
+    for k := 0; k < n; k++ {
+        want := idx[k]
+        cur := pos[want]
+        if cur != k {
+            _swap(self, k, cur)
+            other := at[k]
+            at[k] = want
+            at[cur] = other
+            pos[want] = k
+            pos[other] = cur
+        }
     }
 }
 

@@ -112,8 +112,10 @@ static AstNode* exec_stmt(AstNode *node) {
                         }
                         global_env->entries = (EnvEntry*)grow_array(global_env->entries, global_env->count, &global_env->capacity, sizeof(EnvEntry), 8);
                         global_env->entries[global_env->count++] = *e;
+                        env_index_insert(global_env, global_env->count - 1);
                     }
                     hidden->count = 0;
+                    if (hidden->hash_slots) env_index_rebuild(hidden);
                     u->hidden = nullptr;
                     return nullptr;
                 }
@@ -235,7 +237,9 @@ static AstNode* exec_stmt(AstNode *node) {
                             pending_errors_size = 0;
                         }
                         if (try_depth > 0) longjmp(*error_handler, 1);
-                        printf("\n%d error(s) found; not running.\n\n", error_count - errors_before);
+                        const CliPalette &cp = cli_palette(stderr);
+                        fprintf(stderr, "\n%s×%s %s%d error(s) found%s %s:: not running.%s\n\n",
+                                cp.err, cp.rst, cp.hi, error_count - errors_before, cp.rst, cp.dim, cp.rst);
                         exit(CODE_USAGE);
                     }
                     return nullptr;
@@ -489,6 +493,7 @@ static AstNode* exec_stmt(AstNode *node) {
                 bool fresh;
                 Value *slot = resolve_place(node->target, true, &fresh);
                 if (!slot) return nullptr;
+                if (!fresh && try_str_append(slot, node->target, node->op, node->value)) return nullptr;
                 assign_apply(slot, node->op, eval_expr(node->value), fresh);
                 return nullptr;
             }
@@ -497,12 +502,8 @@ static AstNode* exec_stmt(AstNode *node) {
                 Value p = eval_expr(node->target->operand);
                 if (p.type != ValueType::Int) { print_err("deref_type"); return nullptr; }
                 Value *slot = (Value*)p.as.i;
-                TokenType op = node->op;
-                Value rhs = eval_expr(node->value), result = rhs;
-                if (op == TOK_TILDEEQ && str_append_inplace(slot, rhs)) return nullptr;
-                if (op != TOK_ASSIGN) result = assign_op_eval(op, *slot, rhs);
-                value_drop(*slot);
-                *slot = value_copy(result);
+                if (try_str_append(slot, node->target, node->op, node->value)) return nullptr;
+                assign_apply(slot, node->op, eval_expr(node->value), false);
                 return nullptr;
             }
 
@@ -514,30 +515,33 @@ static AstNode* exec_stmt(AstNode *node) {
             int len = node->target->len;
             TokenType op = node->op;
 
+            EnvEntry *target_entry = env_find(global_env, name, len);
             if (node->is_method) {
                 register_method(name, len);
-            }
-            if (!node->is_method && find_method(name, len)) {
-                unregister_method(name, len);
+            } else if (target_entry) {
+                Value cur = target_entry->static_box ? ((ObjVar*)target_entry->static_box)->value : target_entry->value;
+                if (cur.type == ValueType::Fn && find_method(name, len)) {
+                    unregister_method(name, len);
+                }
             }
 
-            EnvEntry *target_entry = env_find(global_env, name, len);
+            if (target_entry && !target_entry->is_const && !target_entry->borrowed
+                && (!target_entry->type_annotation || is_ident(target_entry->type_annotation, "string"))) {
+                Value *slot = target_entry->static_box ? &((ObjVar*)target_entry->static_box)->value : &target_entry->value;
+                if (try_str_append(slot, node->target, op, node->value)) return nullptr;
+            }
+
             Value rhs = eval_expected(node->value, target_entry ? target_entry->type_annotation : nullptr);
 
             EnvEntry *entry = env_find(global_env, name, len);
-            if (op == TOK_TILDEEQ && entry && !entry->is_const && !entry->borrowed
-                && (!entry->type_annotation || is_ident(entry->type_annotation, "string"))) {
-                Value *slot = entry->static_box ? &((ObjVar*)entry->static_box)->value : &entry->value;
-                if (str_append_inplace(slot, rhs)) return nullptr;
-            }
 
             Value result = rhs;
             if (op != TOK_ASSIGN) {
-                Value old;
-                if (!env_get(global_env, name, len, &old)) {
+                if (!entry) {
                     print_err("undefined", len, name);
                     return nullptr;
                 }
+                Value old = entry->static_box ? ((ObjVar*)entry->static_box)->value : entry->value;
                 result = assign_op_eval(op, old, rhs);
             }
 
@@ -574,7 +578,10 @@ static AstNode* exec_stmt(AstNode *node) {
                     value_drop(env->entries[i].value);
                 }
             }
-            env->count = write;
+            if (write != env->count) {
+                env->count = write;
+                if (env->hash_slots) env_index_rebuild(env);
+            }
 
             return result;
         }
@@ -1027,7 +1034,10 @@ static AstNode* exec_stmt(AstNode *node) {
                 Value saved_err = last_error_value;
                 run_defers(global_env, defer_count_before);
                 last_error_value = saved_err;
-                global_env->count = env_count_before;
+                if (global_env->count != env_count_before) {
+                    global_env->count = env_count_before;
+                    if (global_env->hash_slots) env_index_rebuild(global_env);
+                }
                 env_define(global_env, node->catch_name, node->catch_len, last_error_value, false);
                 return exec_stmt(node->catch_block);
             }

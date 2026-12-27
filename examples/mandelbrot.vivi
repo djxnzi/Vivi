@@ -1,9 +1,23 @@
-// Mandlebrot by Xansidev - github.com/XansiOnGit
+// Mandelbrot by Xansidev - github.com/XansiOnGit
+#import "style/style.vivi"
 
-shades := " .:-=+*#%@"
+ui_banner("mandelbrot", "V I V I", 78)
+
+shades := [
+    " ",
+    ui_dim("."),
+    ui_dim(":"),
+    ui_mid("-"),
+    ui_acc("="),
+    ui_acc("+"),
+    ui_accb("*"),
+    ui_ok("#"),
+    ui_hi("%"),
+    ui_hi("@")
+]
 
 for row := 0; row < 24; row++ {
-    line := ""
+    line := "  "
     for col := 0; col < 78; col++ {
         cr := (col - 52) / 25.0
         ci := (row - 12) / 10.0
@@ -16,7 +30,10 @@ for row := 0; row < 24; row++ {
             zr = t
             n += 1
         }
-        line ~= rune(_get(shades, n)) 
+        line ~= shades[n]
     }
-    print(line ~ "\n")
+    println(line)
 }
+
+println("  " ~ ui_rule(78))
+println("")

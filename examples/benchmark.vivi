@@ -1,6 +1,9 @@
 // Made by Xansidev - github.com/XansiOnGit
 #import "core/math"
 #import "core/time"
+#import "core/json"
+
+#import "style/style.vivi"
 
 // each work function takes a size and returns how many "operations" it did
 bench := (string name, n, work) {
@@ -8,7 +11,10 @@ bench := (string name, n, work) {
     ops := work(n)
     secs := clock(.MONOTONIC) - t0
     rate := secs > 0 ? ops / secs : 0
-    println(name, "| ops:", ops, "| secs:", secs, "| ops/sec:", rate)
+    println("  " ~ ui_acc("›") ~ " " ~ ui_hi(name)
+        ~ ui_dim(" :: ops ") ~ ui_mid(ops)
+        ~ ui_dim(" · secs ") ~ ui_mid(secs)
+        ~ ui_dim(" · ops/s ") ~ ui_mid(rate))
     return secs
 }
 
@@ -17,16 +23,33 @@ fib := (n) {
     return fib(n - 1) + fib(n - 2)
 }
 
-println("--- vivi bench ---")
+Vec2 :: {
+    x: 0.0,
+    y: 0.0,
+    step: (dx, dy) {
+        self.x += dx
+        self.y += dy
+    }
+}
+
+make_adder := (base) {
+    acc := base
+    return (delta) {
+        acc += delta
+        return acc
+    }
+}
+
+ui_banner("benchmark", "V I V I", 56)
 all := 0.0
 
-all += bench("loop      ", 200000, (n) {
+all += bench("loop      ", 750000, (n) {
     total := 0
     for i := 0; i < n; i++ { total += i }
     return n
 })
 
-all += bench("calls     ", 22, (n) {
+all += bench("calls     ", 27, (n) {
     fib(n)
     // number of calls fib(n) makes
     a := 1
@@ -39,20 +62,21 @@ all += bench("calls     ", 22, (n) {
     return b
 })
 
-all += bench("float     ", 100000, (n) {
+all += bench("float     ", 600000, (n) {
     x := 0.0
     for i := 0; i < n; i++ { x = x * 0.999 + 0.75 }
     return n
 })
 
-all += bench("array     ", 100000, (n) {
+all += bench("array     ", 200000, (n) {
+    size := 100000
     arr := []
-    for i := 0; i < 100000; i++ { arr.push(i) }
-    for i := 0; i < n; i++ { arr[i % 100000] = arr[(i + 1) % 100000] + 1 }
+    for i := 0; i < size; i++ { arr.push(i) }
+    for i := 0; i < n; i++ { arr[i % size] = arr[(i + 1) % size] + 1 }
     return n
 })
 
-all += bench("sieve     ", 100000, (n) {
+all += bench("sieve     ", 125000, (n) {
     flags := []
     for i := 0; i <= n; i++ { flags.push(1) }
     marks := 0
@@ -69,23 +93,84 @@ all += bench("sieve     ", 100000, (n) {
     return marks
 })
 
-all += bench("strings   ", 65000, (n) {
+all += bench("strings   ", 800000, (n) {
     s := ""
     for i := 0; i < n; i++ { s ~= "x" }
     return n
 })
 
-all += bench("trig      ", 3000, (n) {
+all += bench("concat    ", 750000, (n) {
+    s := ""
+    for i := 0; i < n; i++ { s = s ~ "a" ~ "b" }
+    return n * 2
+})
+
+all += bench("trig      ", 8500, (n) {
     x := 0.0
     for i := 0; i < n; i++ { x += sin(i * 0.01) + cos(i * 0.01) }
     return n * 2
 })
 
-all += bench("sort      ", 300, (n) {
+all += bench("sort      ", 7500, (n) {
     data := []
-    for i := 0; i < n; i++ { data.push((i * 7919) % 1000) }
+    for i := 0; i < n; i++ { data.push((i * 7919) % 100000) }
     data.sort()
     return n
 })
 
-println("--- total secs:", all, "---")
+all += bench("structs   ", 300000, (n) {
+    p := Vec2(1.0, 2.0)
+    for i := 0; i < n; i++ {
+        p.step(0.5, 0.25)
+    }
+    return n
+})
+
+all += bench("closures  ", 350000, (n) {
+    add := make_adder(0)
+    sum := 0
+    for i := 0; i < n; i++ {
+        sum = add(1)
+    }
+    return n
+})
+
+all += bench("dict      ", 230000, (n) {
+    keys := ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta",
+             "iota", "kappa", "lambda", "mu", "nu", "xi", "omicron", "pi"]
+    map := []
+    for i := 0; i < 16; i++ { map[keys[i]] = i }
+    sum := 0
+    for i := 0; i < n; i++ {
+        k := keys[i & 15]
+        if k in map { sum += map[k] }
+    }
+    return n
+})
+
+all += bench("json      ", 75, (n) {
+    payload := [
+        "name": "vivi-bench",
+        "version": 5,
+        "ok": true,
+        "tags": ["fast", "arena", "merge", "hash", "stack"],
+        "items": [
+            ["id": 1, "score": 98.5, "active": true],
+            ["id": 2, "score": 76.25, "active": false],
+            ["id": 3, "score": 88.0, "active": true],
+            ["id": 4, "score": 64.75, "active": true],
+            ["id": 5, "score": 91.5, "active": false]
+        ]
+    ]
+    ops := 0
+    for i := 0; i < n; i++ {
+        encoded := json_stringify(payload)
+        decoded := json_parse(encoded)
+        ops += 2
+    }
+    return ops
+})
+
+println("  " ~ ui_rule(56))
+println("  " ~ ui_ok("✦ ") ~ ui_hi("benchmark.vivi") ~ " " ~ ui_accb("-") ~ " " ~ ui_hi(string(all) ~ " s"))
+println("")

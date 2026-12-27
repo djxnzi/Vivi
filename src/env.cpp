@@ -3,6 +3,8 @@ static Env* env_new(Env *parent) {
     env->entries = nullptr;
     env->count = 0;
     env->capacity = 0;
+    env->hash_slots = nullptr;
+    env->hash_cap = 0;
     env->parent = parent;
     env->defers = nullptr;
     env->defer_envs = nullptr;
@@ -18,14 +20,136 @@ static Env* env_new(Env *parent) {
     env->call_source = nullptr;
     env->loop_floor = 0;
     env->refcount = 1;
+    env->on_stack = false;
+    env->entries_inline = false;
     if (parent) parent->refcount++;
     return env;
 }
 
+static void env_init_stack(Env *env, EnvEntry *inline_entries, int inline_cap, Env *parent) {
+    env->entries = inline_entries;
+    env->count = 0;
+    env->capacity = inline_cap;
+    env->hash_slots = nullptr;
+    env->hash_cap = 0;
+    env->parent = parent;
+    env->caller = nullptr;
+    env->defers = nullptr;
+    env->defer_envs = nullptr;
+    env->defer_count = 0;
+    env->defer_capacity = 0;
+    env->uses = nullptr;
+    env->use_count = 0;
+    env->use_capacity = 0;
+    env->call_name = nullptr;
+    env->call_name_len = 0;
+    env->call_line = 0;
+    env->call_col = 0;
+    env->call_file = nullptr;
+    env->call_source = nullptr;
+    env->loop_floor = 0;
+    env->refcount = 1;
+    env->on_stack = true;
+    env->entries_inline = true;
+    if (parent) parent->refcount++;
+}
+
+static Env* env_promote_stack(Env *src) {
+    Env *dst = (Env*)value_alloc(sizeof(Env));
+    *dst = *src;
+    dst->on_stack = false;
+    if (src->entries_inline) {
+        int cap = src->count > 0 ? src->capacity : 0;
+        dst->entries = cap ? (EnvEntry*)value_alloc(sizeof(EnvEntry) * cap) : nullptr;
+        if (src->count > 0) memcpy(dst->entries, src->entries, sizeof(EnvEntry) * (size_t)src->count);
+        dst->capacity = cap;
+        dst->entries_inline = false;
+    }
+    src->count = 0;
+    src->entries = nullptr;
+    src->hash_slots = nullptr;
+    src->parent = nullptr;
+    return dst;
+}
+
+static void env_grow_entries(Env *env) {
+    if (env->count < env->capacity) return;
+    if (env->entries_inline) {
+        int new_cap = env->capacity * 2;
+        EnvEntry *heap = (EnvEntry*)value_alloc(sizeof(EnvEntry) * new_cap);
+        memcpy(heap, env->entries, sizeof(EnvEntry) * (size_t)env->count);
+        env->entries = heap;
+        env->capacity = new_cap;
+        env->entries_inline = false;
+        return;
+    }
+    env->entries = (EnvEntry*)grow_array(env->entries, env->count, &env->capacity, sizeof(EnvEntry), 8);
+}
+
+static uint32_t env_hash(const char *name, int len) {
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < len; i++) {
+        h ^= (unsigned char)name[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void env_index_rebuild(Env *env) {
+    if (env->count <= 16) {
+        if (env->hash_slots) {
+            pending_push(env->hash_slots, sizeof(int) * env->hash_cap, epoch);
+            env->hash_slots = nullptr;
+            env->hash_cap = 0;
+        }
+        return;
+    }
+    int new_cap = 64;
+    while (new_cap < env->count * 2) new_cap *= 2;
+    if (!env->hash_slots || env->hash_cap != new_cap) {
+        if (env->hash_slots) pending_push(env->hash_slots, sizeof(int) * env->hash_cap, epoch);
+        env->hash_slots = (int*)value_alloc(sizeof(int) * new_cap);
+        env->hash_cap = new_cap;
+    }
+    memset(env->hash_slots, 0, sizeof(int) * env->hash_cap);
+    uint32_t mask = (uint32_t)(env->hash_cap - 1);
+    for (int i = 0; i < env->count; i++) {
+        uint32_t slot = env_hash(env->entries[i].name, env->entries[i].len) & mask;
+        while (env->hash_slots[slot]) slot = (slot + 1) & mask;
+        env->hash_slots[slot] = i + 1;
+    }
+}
+
+static void env_index_insert(Env *env, int idx) {
+    if (!env->hash_slots) {
+        if (env->count > 16) env_index_rebuild(env);
+        return;
+    }
+    if (env->count * 2 > env->hash_cap) {
+        env_index_rebuild(env);
+        return;
+    }
+    uint32_t mask = (uint32_t)(env->hash_cap - 1);
+    uint32_t slot = env_hash(env->entries[idx].name, env->entries[idx].len) & mask;
+    while (env->hash_slots[slot]) slot = (slot + 1) & mask;
+    env->hash_slots[slot] = idx + 1;
+}
+
 static EnvEntry* env_find_local(Env *env, const char *name, int len) {
+    if (env->hash_slots) {
+        uint32_t mask = (uint32_t)(env->hash_cap - 1);
+        uint32_t slot = env_hash(name, len) & mask;
+        for (;;) {
+            int idx = env->hash_slots[slot];
+            if (!idx) return nullptr;
+            EnvEntry *e = &env->entries[idx - 1];
+            if (e->len == len && memcmp(e->name, name, (size_t)len) == 0) return e;
+            slot = (slot + 1) & mask;
+        }
+    }
     for (int i = 0; i < env->count; i++) {
         EnvEntry *e = &env->entries[i];
-        if (e->len == len && strncmp(e->name, name, (size_t)len) == 0) return e;
+        if (e->len == len && memcmp(e->name, name, (size_t)len) == 0) return e;
     }
     return nullptr;
 }
@@ -180,11 +304,15 @@ static void env_drop(Env *env) {
     for (int i = 0; i < env->defer_count; i++) {
         if (env->defer_envs[i]) pending_push(env->defer_envs[i], release, epoch);
     }
-    if (env->parent) pending_push(env->parent, release, epoch);
-    if (env->entries) pending_push(env->entries, sizeof(EnvEntry) * env->capacity, epoch);
+    if (env->parent) {
+        if (env->parent->refcount > 1) env->parent->refcount--;
+        else pending_push(env->parent, release, epoch);
+    }
+    if (env->entries && !env->entries_inline) pending_push(env->entries, sizeof(EnvEntry) * env->capacity, epoch);
+    if (env->hash_slots) pending_push(env->hash_slots, sizeof(int) * env->hash_cap, epoch);
     if (env->defers) pending_push(env->defers, sizeof(AstNode*) * env->defer_capacity, epoch);
     if (env->defer_envs) pending_push(env->defer_envs, sizeof(Env*) * env->defer_capacity, epoch);
-    pending_push(env, sizeof(Env), epoch);
+    if (!env->on_stack) pending_push(env, sizeof(Env), epoch);
 }
 
 static Scope scope_open() {
@@ -208,6 +336,7 @@ static void scope_reset(Scope *s) {
         }
     }
 
+    s->pending_base = w;
     pending_count = w;
     temp_release(s->mark);
 }
@@ -236,7 +365,7 @@ static bool env_define(Env *env, const char *name, int len, Value value, bool is
         return true;
     }
 
-    env->entries = (EnvEntry*)grow_array(env->entries, env->count, &env->capacity, sizeof(EnvEntry), 8);
+    env_grow_entries(env);
     EnvEntry *e = &env->entries[env->count++];
     e->name = name;
     e->len = len;
@@ -247,6 +376,7 @@ static bool env_define(Env *env, const char *name, int len, Value value, bool is
     e->is_local = is_local;
     e->static_box = static_box;
     e->borrowed = false;
+    env_index_insert(env, env->count - 1);
 
     if (!static_box && closes_over(value, env)) env->refcount--;
 

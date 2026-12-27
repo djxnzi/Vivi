@@ -7,35 +7,21 @@
 // Imports, imported flat but use "as" to give imports a namespace
 #import "core/strings"
 #import "core/math"
+#import "core/memory"
 #import "core/io"
 #import "core/sys"
 #import "core/time" as clock
+#import "style/style.vivi"
 
-println("\n")
-println("Hi yes hello, welcome to Vivi. This is a wip showcase of the language.")
-println("Some things are still currently broken, like type widths,\nso expect the alpha to still be a little jank.")
-println("A few comments and explanations are available within this .vivi file.\n")
-println("~djinzi")
-println("\n")
+ui_banner("language showcase")
+println("  " ~ ui_mid("Hi yes hello, welcome to Vivi. This is a wip showcase of the language."))
+println("  " ~ ui_dim("Comments and explanations live inside examples/showcase.vivi  ~djinzi"))
 
-// ANSI colors and escape codes!
-println("[Escape Codes]")
-println("You can use ansi escape codes, thanks xansi!")
-println(bold("bold text"))
-println(dim("dim text"))
-println(italic("italic text"))
-println(underline("underlined text"))
-println(inverse("inverse text"))
-
-println(red("red"), green("green"), blue("blue"), yellow("yellow"))
-println(bold(red("bold and red")))
-println(underline(cyan("underlined cyan")))
-println(bg_red(" FAIL "), bg_green(" PASS "))
-println(rgb(255, 128, 0, "orange"))
-
-println("")
-
-
+// ANSI colors and escape codes
+ui_section("Escape Codes & Style")
+println("  " ~ bold("bold") ~ "  " ~ dim("dim") ~ "  " ~ italic("italic") ~ "  " ~ underline("underline") ~ "  " ~ inverse("inverse"))
+println("  " ~ red("red") ~ "  " ~ green("green") ~ "  " ~ blue("blue") ~ "  " ~ yellow("yellow") ~ "  " ~ rgb(255, 128, 0, "orange"))
+println("  " ~ ui_ok("✦ ok") ~ "  " ~ ui_warn("◇ warn") ~ "  " ~ ui_err("× error") ~ "  " ~ ui_acc("† try:") ~ "  " ~ ui_accb(":: sigil"))
 // Multiple different comment styles
 # hash comment
 ;; double-semicolon comment
@@ -55,7 +41,7 @@ A :: 5
 }
 
 when true {
-    println("[proctime] grammar word 'when' expanded")
+    ui_ok_line("proctime", "grammar word 'when' expanded")
 }
 when false {
     println("this never runs")
@@ -85,22 +71,32 @@ enum Op :: {
     Update,
     Stop
 }
+#flags Perm :: {
+    Read,
+    Write,
+    Exec
+}
 
 // ext is a magic file handler type for metadata, currently underspec'd
 ext readme :: "../README.md"    // resolves relative to this script
 
-TMP :: "build/showcase.txt"
+TMP :: "/tmp/vivi_showcase.txt"
+g_pass := 0
+g_fail := 0
 
 header := (string title) {
-    println("\n[{title}]")
+    ui_section(title)
 }
 
 section := (string title, f) {
     header(title)
     try {
         f()
+        g_pass += 1
+        ui_ok_line(title, "ok")
     } catch (err) {
-        println("!! section failed:", err)
+        g_fail += 1
+        ui_err_line(title, err)
     }
 }
 
@@ -122,42 +118,42 @@ decls :: () {
     static i32 calls := 0
     calls += 1 // additive, -= should work too
     a := 1; b := 2; a = 5; b = 6
-    println("immutable {immutable}, mutable {mutable}, bare {bare}, mass {mass_a} {mass_b}")
-    println("local {scoped}, static {calls}, ; separated {a} {b}")
-    println("order-independent B :: A + 1 ->", B)
+    ui_line("immutable {immutable}, mutable {mutable}, bare {bare}, mass {mass_a} {mass_b}")
+    ui_line("local {scoped}, static {calls}, ; separated {a} {b}")
+    ui_line("order-independent B :: A + 1 ->", B)
 
     divmod :: (x, y) {
         return x / y, x % y
     }
 
     q, r := divmod(7, 2)
-    println("divmod(7, 2) ->", q, r)
+    ui_line("divmod(7, 2) ->", q, r)
 
     countdown := (n) {
         if n == 0 { return 0 }
         return countdown(n - 1)
     }
-    println("recursive := fn ->", countdown(3))
+    ui_line("recursive := fn ->", countdown(3))
 }
 
 types :: () {
-    println("bool:", bool(1))
-    println("i8:", i8(127), "i16:", i16(32767), "i32:", i32(2147483647), "i64:", i64(9223372036854775807))
-    println("u8:", u8(127), "u16:", u16(65535), "u32:", u32(2147483647), "u64:", u64(9223372036854775807))
-    println("f32:", f32(340282346638528859811704183484516925440.0), "f64:", f64(179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0))
-    println("rune:", rune('a'), "rune(65):", rune(65), "i32('a'):", i32('a'), "i32(\"42\"):", i32("42"))
-    println("string:", string(100000000))
-    println("int alias:", int(3.9), "float alias:", float(3))
+    ui_line("bool:", bool(1))
+    ui_line("i8:", i8(127), "i16:", i16(32767), "i32:", i32(2147483647), "i64:", i64(9223372036854775807))
+    ui_line("u8:", u8(127), "u16:", u16(65535), "u32:", u32(2147483647), "u64:", u64(9223372036854775807))
+    ui_line("f32:", f32(340282346638528859811704183484516925440.0), "f64:", f64(179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0))
+    ui_line("rune:", rune('a'), "rune(65):", rune(65), "i32('a'):", i32('a'), "i32(\"42\"):", i32("42"))
+    ui_line("string:", string(100000000))
+    ui_line("int alias:", int(3.9), "float alias:", float(3))
     myint := i32
-    println("alias myint(7.5):", myint(7.5))
+    ui_line("alias myint(7.5):", myint(7.5))
 
     v := 100
-    println("v == i32:", v == i32, "v != string:", v != string)
+    ui_line("v == i32:", v == i32, "v != string:", v != string)
     cast(v, string)
-    println("after cast(v, string), v == string:", v == string)
+    ui_line("after cast(v, string), v == string:", v == string)
 
     void nothing :: () { }
-    println("void call yields:", nothing())
+    ui_line("void call yields:", nothing())
 }
 
 operators :: () {
@@ -165,103 +161,111 @@ operators :: () {
     x += 5; x -= 3; x *= 2; x /= 4; x %= 4
     x++
     x--
-    println("compound ops ->", x)
-    println("1 == 1, 1 != 2, 1 not 2, 1 in [1,2,3], true and false, true or false, !true")
-    println(1 == 1, 1 != 2, 1 not 2, 1 in [1,2,3], true and false, true or false, !true)
-    println("&& / ||:", true && false, true || false)
-    println("< <= > >=:", 1 < 2, 2 <= 2, 3 > 4, 4 >= 4)
-    println("ternary:", x > 1 ? "big" : "small")
-    println("concat:", "a" ~ "b" ~ "c")
+    ui_line("compound ops ->", x)
+    ui_line("1 == 1, 1 != 2, 1 not 2, 1 in [1,2,3], true and false, true or false, !true")
+    ui_line(1 == 1, 1 != 2, 1 not 2, 1 in [1,2,3], true and false, true or false, !true)
+    ui_line("&& / ||:", true && false, true || false)
+    ui_line("< <= > >=:", 1 < 2, 2 <= 2, 3 > 4, 4 >= 4)
+    ui_line("ternary:", x > 1 ? "big" : "small")
+    ui_line("concat:", "a" ~ "b" ~ "c")
     n := null
-    println("fallback null | 7:", n | 7, " int | int:", 5 | 2)
-    println("bitwise 5&3 5^3 ~5 1<<2 8>>2:", 5 & 3, 5 ^ 3, ~5, 1 << 2, 8 >> 2)
-    println("precedence 1 << 2 + 1:", 1 << 2 + 1, " 6 & 3 == 2:", 6 & 3 == 2)
+    ui_line("fallback null | 7:", n | 7, " int | int:", 5 | 2)
+    ui_line("bitwise 5&3 5^3 ~5 1<<2 8>>2:", 5 & 3, 5 ^ 3, ~5, 1 << 2, 8 >> 2)
+    ui_line("precedence 1 << 2 + 1:", 1 << 2 + 1, " 6 & 3 == 2:", 6 & 3 == 2)
 }
 
 coercion :: () {
-    println("\"10\" + 5 =", "10" + 5)
-    println("\"10\" + \"10\" =", "10" + "10")
+    ui_line("\"10\" + 5 =", "10" + 5)
+    ui_line("\"10\" + \"10\" =", "10" + "10")
     i32 parsed := "10"
-    println("i32 parsed := \"10\" ->", parsed + 1)
+    ui_line("i32 parsed := \"10\" ->", parsed + 1)
     x := 5
     y := 10
-    println("interp {x + y}, adjacency 10{x}, pair {x}{y}")
+    ui_line("interp {x + y}, adjacency 10{x}, pair {x}{y}")
 }
 
 arrays :: () {
     t := [1, 2, 3]
     t2 := ["key": [1, 2, 3], 4, 5]
-    println("t[0], t2[\"key\"], t2[\"key\", 0], t2[\"key\"][1]:", t[0], t2["key"], t2["key", 0], t2["key"][1])
+    ui_line("t[0], t2[\"key\"], t2[\"key\", 0], t2[\"key\"][1]:", t[0], t2["key"], t2["key", 0], t2["key"][1])
     t[0] = 9
     t2["key"][0] += 100
     t[10] = 5
     t2["new"] = 1
     t["a"] = 1
-    println("after writes:", t, t2)
-    println("t[\"a\"] == t['a']:", t["a"] == t['a'])
+    ui_line("after writes:", t, t2)
+    ui_line("t[\"a\"] == t['a']:", t["a"] == t['a'])
 
     m := [3, 1, 2]
     m.push(6)
-    println("push(6):", m)
-    println("pop():", m.pop(), m)
+    ui_line("push(6):", m)
+    ui_line("pop():", m.pop(), m)
     m.add(1, 99)
-    println("add(1, 99):", m)
-    println("take(0):", m.take(0), m)
+    ui_line("add(1, 99):", m)
+    ui_line("take(0):", m.take(0), m)
     m.sort()
-    println("sort():", m, "len():", m.len())
+    ui_line("sort():", m, "len():", m.len())
     words := ["pear", "Apple", "fig"]
     words.sort()
-    println("sort() text:", words)
+    ui_line("sort() text:", words)
     m.empty()
-    println("empty():", m, m.len())
+    ui_line("empty():", m, m.len())
 
     i32[3] sized
     i32[3] filled := 0
     i32[2] copied := [1, 2]
-    println("sized:", sized, "filled:", filled, "copied:", copied)
+    ui_line("sized:", sized, "filled:", filled, "copied:", copied)
 }
 
 strings :: () {
     s := "Hello, Black Mage!" // Please make this the vivi Hello, World tradition thank u
-    println("len:", s.len(), "char_at(0):", s.char_at(0), "hash:", hash(s))
-    println("index_of(\"Black\"):", index_of(s, "Black"))
-    println("is_digit('7'), is_digit('x'):", is_digit('7'), is_digit('x'))
-    println("has_prefix \"Hello\":", has_prefix(s, "Hello"), "has_suffix \"Mage!\":", has_suffix(s, "Mage!"))
-    println("contains \"Black\":", contains(s, "Black"))
-    println("substring(7, 12):", substring(s, 7, 12))
-    println("split(\"a,b,c\", \",\"):", split("a,b,c", ","))
-    println("split(\"abc\"):", split("abc"))
-    println("join:", join("foo", "bar"))
-    println("replace:", replace(s, "Black", "White"))
-    println("trim:", "[" ~ trim("  padded \t\n") ~ "]")
-    println("to_upper:", to_upper(s), "to_lower:", to_lower(s))
-    println("reverse:", reverse(s))
-    println("to_pascal_case:", to_pascal_case("black mage spell"))
-    println("to_camel_case:", to_camel_case("black mage spell"))
-    println("to_snake_case:", to_snake_case("Black Mage Spell"))
+    ui_line("len:", s.len(), "char_at(0):", s.char_at(0), "hash:", hash(s))
+    ui_line("index_of(\"Black\"):", index_of(s, "Black"))
+    ui_line("is_digit('7'), is_digit('x'):", is_digit('7'), is_digit('x'))
+    ui_line("has_prefix \"Hello\":", has_prefix(s, "Hello"), "has_suffix \"Mage!\":", has_suffix(s, "Mage!"))
+    ui_line("contains \"Black\":", contains(s, "Black"))
+    ui_line("substring(7, 12):", substring(s, 7, 12))
+    ui_line("split(\"a,b,c\", \",\"):", split("a,b,c", ","))
+    ui_line("split(\"abc\"):", split("abc"))
+    ui_line("join:", join("foo", "bar"))
+    ui_line("replace:", replace(s, "Black", "White"))
+    ui_line("trim:", "[" ~ trim("  padded \t\n") ~ "]")
+    ui_line("to_upper:", to_upper(s), "to_lower:", to_lower(s))
+    ui_line("reverse:", reverse(s))
+    ui_line("to_pascal_case:", to_pascal_case("black mage spell"))
+    ui_line("to_camel_case:", to_camel_case("black mage spell"))
+    ui_line("to_snake_case:", to_snake_case("Black Mage Spell"))
 }
 
 structs :: () {
     p := Point(1, 2)
-    println("Point(1, 2):", p)
+    ui_line("Point(1, 2):", p)
     px, py := p
-    println("destructure px {px}, py {py}")
+    ui_line("destructure px {px}, py {py}")
     p.x = 10
     q := p
     q.x = 99
-    println("copy on assign p.x {p.x}, q.x {q.x}")
-    for key, val in p { println("  field", key, "=", val) }
+    ui_line("copy on assign p.x {p.x}, q.x {q.x}")
+    for key, val in p { ui_line("  field", key, "=", val) }
 
     mage := {
         name: "Vivi",
         greet: () {
-            println("method field:", self.name)
+            ui_line("method field:", self.name)
         }
     }
     mage.greet()
 
-    println("enum Color:", Color.Red, Color.Green, Color.Blue)
-    println("ext readme:", readme)
+    ui_line("enum Color:", Color.Red, Color.Green, Color.Blue)
+    take_flags :: (Perm mask) { return mask }
+    ui_line("flags \{.Read, .Exec\}:", take_flags({ .Read, .Exec }))
+
+    make_pair :: () { return { a: 3, b: 4 } }
+    da := 0; db := 0
+    da, db = make_pair()
+    ui_line("struct-return destructure:", da, db)
+
+    ui_line("ext readme:", readme)
 }
 
 pointers :: () {
@@ -269,22 +273,22 @@ pointers :: () {
     i32 *ptr := &x
     ptr* = 6
     ptr* += 4
-    println("x after ptr* = 6, ptr* += 4:", x)
+    ui_line("x after ptr* = 6, ptr* += 4:", x)
     z := 1
     ptr = &z
-    println("rebound ptr*:", ptr*)
+    ui_line("rebound ptr*:", ptr*)
     q := ptr
-    println("q == ptr:", q == ptr)
+    ui_line("q == ptr:", q == ptr)
 
     p := Point(1, 2)
     Point *vp := &p
     vp.x = 42
-    println("vp.x = 42 -> p.x:", p.x)
+    ui_line("vp.x = 42 -> p.x:", p.x)
 
     arr := [1, 2, 3]
     i32 *ep := &arr[0]
     ep* = 7
-    println("&arr[0] write -> arr:", arr)
+    ui_line("&arr[0] write -> arr:", arr)
 }
 
 functions :: () {
@@ -292,33 +296,33 @@ functions :: () {
     inferred :: (a) { return a }
     i32 mutable_fn := (a) { return a }
     mutable_fn = (a) { return a * 10 }
-    println("mult(2, 3):", mult(2, 3), "inferred:", inferred("x"), "reassigned := fn:", mutable_fn(2))
+    ui_line("mult(2, 3):", mult(2, 3), "inferred:", inferred("x"), "reassigned := fn:", mutable_fn(2))
 
-    () { println("bare anonymous fn fires immediately") }
+    () { ui_line("bare anonymous fn fires immediately") }
 
     defaults :: (a := 1, f32 b := 2.0) { return a + b }
-    println("defaults():", defaults(), "defaults(5):", defaults(5))
+    ui_line("defaults():", defaults(), "defaults(5):", defaults(5))
 
     // Grouped return types are also a Vivi original, currently only works for 2 rn i think
     [i32 | string] either :: (flag) {
         return flag ? 1 : "one"
     }
-    println("union return:", either(true), either(false))
+    ui_line("union return:", either(true), either(false))
 
     [i32, rune] pair :: () {
         return 1, "a"
     }
     n, c := pair()
 
-    println("multi return:", n, c, c == rune)
+    ui_line("multi return:", n, c, c == rune)
 
     variadic :: (...) {
-        println("variadic argc", argc, "argv", argv)
+        ui_line("variadic argc", argc, "argv", argv)
     }
     variadic(1, "two", 3.0)
 
     typed_variadic :: (i32 ...) {
-        println("typed variadic argc", argc)
+        ui_line("typed variadic argc", argc)
     }
     typed_variadic(1, 2, 3)
 
@@ -327,40 +331,40 @@ functions :: () {
     }
     orig := [1, 2, 3]
     bump(orig)
-    println("pass-by-value, caller unchanged:", orig)
+    ui_line("pass-by-value, caller unchanged:", orig)
 
     pub :: () {
         priv := () { return "private fn" }
         return priv()
     }
-    println(pub())
+    ui_line(pub())
     frame :: () {
         priv := () { return "reached through the call's frame" }
     }
 
     // This one is weird, not sure if I want scoping to work like this
-    println("frame().priv():", frame().priv())
+    ui_line("frame().priv():", frame().priv())
     h := frame()
-    println("h.priv():", h.priv())
+    ui_line("h.priv():", h.priv())
 
     fns := []
     for i := 0; i < 3; i++ { fns.push(() { return i }) }
-    println("loop closures:", fns[0](), fns[1](), fns[2]())
+    ui_line("loop closures:", fns[0](), fns[1](), fns[2]())
 
-    println("value phrase inc(41):", inc(41))
+    ui_line("value phrase inc(41):", inc(41))
 }
 
 methods :: () {
     a := 5
-    println("5.double:", 5.double, "a.double():", a.double())
-    println("chained a.double.double:", a.double.double)
-    println("mutable method shout:", "vivi".shout())
+    ui_line("5.double:", 5.double, "a.double():", a.double())
+    ui_line("chained a.double.double:", a.double.double)
+    ui_line("mutable method shout:", "vivi".shout())
 
     #method shout = () {
         return to_lower(self) ~ "..."
     }
 
-    println("reassigned shout:", "VIVI".shout())
+    ui_line("reassigned shout:", "VIVI".shout())
 }
 
 lambdas :: () {
@@ -372,7 +376,7 @@ lambdas :: () {
             return 2
         }
     ]
-    println("handlers[1]():", handlers[1]())
+    ui_line("handlers[1]():", handlers[1]())
 
     actions := [
         () {
@@ -385,11 +389,11 @@ lambdas :: () {
             return "stop"
         }
     ]
-    println("actions[Op.Update]():", actions[Op.Update]())
+    ui_line("actions[Op.Update]():", actions[Op.Update]())
 
     dispatch := {
         log: (msg) {
-            println("log:", msg)
+            ui_line("log:", msg)
         }
     }
     dispatch.log("hi")
@@ -407,14 +411,14 @@ lambdas :: () {
         return out
     }
     each([1, 2], (x) {
-        println("each:", x)
+        ui_line("each:", x)
     })
-    println("map:", map([1, 2, 3], (n) { return n * 2 }))
+    ui_line("map:", map([1, 2, 3], (n) { return n * 2 }))
 
     // If as expression
     lazy := if true {
         (m) {
-            println(m)
+            ui_line(m)
         }
     } else {
         (m) {
@@ -428,55 +432,59 @@ lambdas :: () {
             return factorial(5)
         }
     ]
-    println("deferred task:", tasks[0]())
+    ui_line("deferred task:", tasks[0]())
 }
 
 control :: () {
     n := 10
 
     if n < 0 {
-        println("neg")
+        ui_line("neg")
     } else if n == 0 {
-        println("zero")
+        ui_line("zero")
     } else {
-        println("if/else if/else: positive")
+        ui_line("if/else if/else: positive")
     }
 
-    if n > 5 println("braceless if") else println("braceless else")
+    if n > 5 ui_line("braceless if") else ui_line("braceless else")
 
     msg := if n > 50 {
         "big"
     } else {
         "small"
     }
-    println("if expression:", msg)
+    ui_line("if expression:", msg)
 
     while n > 5 {
         n -= 1
     }
-    println("while ->", n)
+    ui_line("while ->", n)
 
     count := 0
     for 0..10 {
         count += 1
     }
-    println("for 0..10 runs", count, "times")
+    ui_line("for 0..10 runs", count, "times")
 
+    print("  ")
     for i := 0; i < 3; i++ {
         print(i)
     }
     println("")
 
+    print("  ")
     for i, v in ["a", "b"] {
         print("{i}:{v} ")
     }
     println("")
 
+    print("  ")
     for v in [7, 8] {
         print(v)
     }
     println("")
 
+    print("  ")
     for i in 1..20 {
         if i % 2 == 0 continue
         if i > 7 break
@@ -502,40 +510,40 @@ switches :: () {
 
     if n == {
         1:
-            println("one")
+            ui_line("one")
         0..3:
-            println("range 0..3")
+            ui_line("range 0..3")
         default:
-            println("other")
+            ui_line("other")
     }
     if n == {
         i32:
-            println("type match i32")
+            ui_line("type match i32")
         string:
-            println("type match string")
+            ui_line("type match string")
     }
 
     // Jai switches even work for something weird like this
     if Point(1, 2) == {
         Point:
-            println("type match Point")
+            ui_line("type match Point")
         default:
-            println("not a point")
+            ui_line("not a point")
     }
 
     // They also work for `in` cases
     if n in [1, 2, 3] == {
         2:
-            println("switch in: member 2")
+            ui_line("switch in: member 2")
         default:
-            println("nope")
+            ui_line("nope")
     }
 
     if 1 == {
         1:
             fallthrough
         2:
-            println("fallthrough 1 -> 2")
+            ui_line("fallthrough 1 -> 2")
     }
 }
 
@@ -543,83 +551,122 @@ errors :: () {
     try {
         i32 bad := "nope"
     } catch (err) {
-        println("caught type error:", err)
+        ui_line("caught type error:", err)
     }
 
-    println("panic() exits 134 and can't be caught; rerun with --panic to see it")
+    ui_line("panic() exits 134 and can't be caught; rerun with --panic to see it")
 
-    defer println("defer runs before errors() returns")
-    println("errors() body end")
+    defer ui_line("defer runs before errors() returns")
+    ui_line("errors() body end")
 }
 
 // Core lib
 
 base_lib :: () {
-    print("print", "no", "newline")
+    print("  print", "no", "newline")
     println("")
-    println("println", 1, 2.5, true)
-    println("timestamp:", clock(.TIMESTAMP) > 0)
-    println("rand:", rand() >= 0)
-    println("hash(\"banana\"):", hash("banana"))
-    printf("printf: coords:(%d, %d)\n", 42, 69)
+    println("  println", 1, 2.5, true)
+    ui_kv("timestamp", clock.clock(.TIMESTAMP) > 0, 20)
+    ui_kv("rand >= 0", rand() >= 0, 20)
+    ui_kv("hash(\"banana\")", hash("banana"), 20)
+    printf("  printf: coords:(%d, %d)\n", 42, 69)
 }
 
 math_lib :: () {
-    println("pi e tau:", pi, e, tau)
-    println("inf nan:", inf, nan)
-    println("epsilon ln2 ln10:", epsilon, ln2, ln10)
-    println("abs min max:", abs(-3), min(1, 2), max(1, 2))
-    println("clamp lerp sign copysign:", clamp(15, 0, 10), lerp(0, 10, 0.5), sign(-4), copysign(3, -1))
-    println("trunc floor ceil round:", trunc(2.7), floor(-2.5), ceil(2.1), round(2.5))
-    println("fmod modf:", fmod(7.5, 2), modf(3.25))
-    println("sqrt cbrt hypot pow:", sqrt(16), cbrt(27), hypot(3, 4), pow(2, 10))
-    println("exp expm1:", exp(1), expm1(0.001))
-    println("log log10 log2:", log(e), log10(1000), log2(8))
-    println("sin cos tan:", sin(pi / 2), cos(0), tan(pi / 4))
-    println("asin acos atan atan2:", asin(1), acos(1), atan(1), atan2(1, 1))
-    println("sinh cosh tanh:", sinh(1), cosh(1), tanh(1))
-    println("asinh acosh atanh:", asinh(1), acosh(2), atanh(0.5))
-    println("deg_to_rad rad_to_deg:", deg_to_rad(180), rad_to_deg(pi))
-    println("gcd lcm factorial:", gcd(12, 18), lcm(4, 6), factorial(5))
-    println("gamma erf erfc:", gamma(5), erf(1), erfc(1))
+    ui_line("pi e tau:", pi, e, tau)
+    ui_line("inf nan:", inf, nan)
+    ui_line("epsilon ln2 ln10:", epsilon, ln2, ln10)
+    ui_line("abs min max:", abs(-3), min(1, 2), max(1, 2))
+    ui_line("clamp lerp sign copysign:", clamp(15, 0, 10), lerp(0, 10, 0.5), sign(-4), copysign(3, -1))
+    ui_line("trunc floor ceil round:", trunc(2.7), floor(-2.5), ceil(2.1), round(2.5))
+    ui_line("fmod modf:", fmod(7.5, 2), modf(3.25))
+    ui_line("sqrt cbrt hypot pow:", sqrt(16), cbrt(27), hypot(3, 4), pow(2, 10))
+    ui_line("exp expm1:", exp(1), expm1(0.001))
+    ui_line("log log10 log2:", log(e), log10(1000), log2(8))
+    ui_line("sin cos tan:", sin(pi / 2), cos(0), tan(pi / 4))
+    ui_line("asin acos atan atan2:", asin(1), acos(1), atan(1), atan2(1, 1))
+    ui_line("sinh cosh tanh:", sinh(1), cosh(1), tanh(1))
+    ui_line("asinh acosh atanh:", asinh(1), acosh(2), atanh(0.5))
+    ui_line("deg_to_rad rad_to_deg:", deg_to_rad(180), rad_to_deg(pi))
+    ui_line("gcd lcm factorial:", gcd(12, 18), lcm(4, 6), factorial(5))
+    ui_line("gamma erf erfc:", gamma(5), erf(1), erfc(1))
+}
+
+memory_lib :: () {
+    p := mmap(4096)
+    poke(p, 42)
+    a := malloc(100)
+    b := malloc(100)
+    src := malloc(8)
+    dst := malloc(8)
+    poke(src, 1); poke(src + 1, 2)
+    memcpy(dst, src, 2)
+    ui_kv("mmap + poke/peek", peek(p), 20)
+    ui_kv("malloc stride", b - a, 20)
+    ui_kv("memcpy", "{peek(dst)}, {peek(dst + 1)}", 20)
+    free(src); free(dst); free(a); free(b)
+    for i := 0; i < 256; i++ {
+        blk := malloc(100)
+        free(blk)
+    }
+    ui_ok_line("malloc/free 256x", "chunk-refill ok")
 }
 
 io_lib :: () {
     file_write(TMP, "line one\n")
     file_append(TMP, "line two\n")
-    println("file_exists:", file_exists(TMP), file_exists("build/no_such_file"))
-    print("file_read:\n" ~ file_read(TMP))
-    println("file_lines:", file_lines(TMP))
-    eprint("eprint to stderr")
+    ui_kv("file_exists", string(file_exists(TMP)) ~ ", " ~ string(file_exists("/tmp/vivi_no_such_file")), 20)
+    ui_kv("file_lines", file_lines(TMP), 20)
+
+    cwd := get_cwd()
+    ui_kv("get_cwd", cwd, 20)
+    ui_kv("abs_dir collapse", abs_dir("foo/../bar/./baz") == cwd ~ "/bar/baz", 20)
+    ui_kv("expand_path ~", has_prefix(expand_path("~/Documents"), "/"), 20)
+    ui_kv("is_dir /tmp", is_dir("/tmp"), 20)
+    dirs := list_dir("/tmp")
+    ui_kv("list_dir /tmp", dirs != null ? string(dirs.len()) ~ " entries" : "null", 20)
+
+    eprint("  eprint to stderr")
     eprintln("")
-    eprintln("eprintln", "to", "stderr")
+    eprintln("  eprintln", "to", "stderr")
 }
 
 sys_lib :: () {
-    println("run exit code:", run("echo '  run: echo from process'"))
-    res := capture("printf captured")
-    println("capture:", res)
-    println("feed exit code:", feed("tr a-z A-Z", "fed through stdin\n"))
-    println("pipe exit code:", pipe("printf 'c\\nb\\na\\n'", "sort"))
-    println("redirect exit code:", redirect("echo redirected", TMP))
-    print("redirected file:", file_read(TMP))
+    ui_kv("run exit code", run("echo '  run: echo from process'"), 20)
+    ui_kv("capture", capture("printf captured"), 20)
+    ui_kv("feed exit code", feed("tr a-z A-Z", "  fed through stdin\n"), 20)
+    ui_kv("pipe exit code", pipe("printf '  c\\n  b\\n  a\\n'", "sort"), 20)
+    ui_kv("redirect exit code", redirect("echo redirected", TMP), 20)
+    ui_kv("redirected file", trim(file_read(TMP)), 20)
+
+    sz := term_size()
+    ui_kv("term_size", "{sz[0]}x{sz[1]}", 20)
+    if sigwinch_init() {
+        ui_kv("sigwinch_poll", sigwinch_poll(), 20)
+        sigwinch_close()
+    } else {
+        ui_warn_line("sigwinch_init", "unavailable")
+    }
 }
 
 time_lib :: () {
-    println("program_start:", clock.program_start > 0)
-    println("now:", clock.now())
-    println("dt:", clock.dt())
-    println("dateTime:", clock.dateTime(clock.now(), -8))
-    println("getTime 12h (PST):", clock.getTime(clock.now(), -8, false))
+    ui_kv("program_start", clock.program_start > 0, 20)
+    ui_kv("now", clock.now(), 20)
+    ui_kv("dt", clock.dt(), 20)
+    ui_kv("dateTime", clock.dateTime(clock.now(), -8), 20)
+    ui_kv("getTime 12h (PST)", clock.getTime(clock.now(), -8, false), 20)
     date := clock.dateTime(clock.now(), -8)
     month := clock.getMonth(date[1] - 1)
     day := clock.getDay(date[0], date[1], date[2])
-    println("getDay:", day, "getMonth:", month, "getMonth(0):", clock.getMonth(0), "getYear:", clock.getYear(date[2]))
-    println("formatDate:", clock.formatDate(day, month, date[2]))
+    ui_kv("getDay", day, 20)
+    ui_kv("getMonth", "{month} (0={clock.getMonth(0)})", 20)
+    ui_kv("getYear", clock.getYear(date[2]), 20)
+    ui_kv("formatDate", clock.formatDate(day, month, date[2]), 20)
 }
 
 void main :: (argc, argv) {
-    println("argv[0]:", argv[0], "argc:", argc)
+    ui_kv("argv[0]", argv[0])
+    ui_kv("argc", argc)
 
     section("Declarations", decls)
     section("Types & casts", types)
@@ -627,7 +674,7 @@ void main :: (argc, argv) {
     section("Coercion & interpolation", coercion)
     section("Arrays", arrays)
     section("Strings", strings)
-    section("Structs, enums, ext", structs)
+    section("Structs, enums, flags & ext", structs)
     section("Pointers", pointers)
     section("Functions", functions)
     section("Methods", methods)
@@ -638,33 +685,39 @@ void main :: (argc, argv) {
 
     section("Prelude (_base)", base_lib)
     section("Math", math_lib)
-    section("Io", io_lib)
-    section("Sys", sys_lib)
+    section("Memory", memory_lib)
+    section("Io & paths", io_lib)
+    section("Sys & terminal", sys_lib)
     section("Time (namespaced as clock)", time_lib)
 
     // Fizzbuzz
     header("Fizzbuzz")
+    print("  ")
     for i in 1..15 {
-        if i % 3 == 0 and i % 5 == 0 { print("FizzBuzz ") }
-        else if i % 3 == 0 { print("Fizz ") }
-        else if i % 5 == 0 { print("Buzz ") }
-        else { print(i ~ " ") }
+        if i % 3 == 0 and i % 5 == 0 { print(ui_accb("FizzBuzz") ~ " ") }
+        else if i % 3 == 0 { print(ui_acc("Fizz") ~ " ") }
+        else if i % 5 == 0 { print(ui_ok("Buzz") ~ " ") }
+        else { print(ui_dim(i) ~ " ") }
     }
     println("\n")
 
-    println("Entering terminal passthrough, from inside Vivi! (Ctrl+C or Ctrl+D to exit)")
-    while true {
-        print("> ")
-        line := read_line()
-        if line == null {
-            println("")
-            break
-        }
-        if line == "\n" continue
-        if line == "exit\n" break
+    ui_summary(g_pass, g_fail, 0, "sections")
 
-        code := run(line)
-        if code != 0 println("[exit {code}]")
+    if "-n" not in argv {
+        println("  " ~ ui_mid("Entering terminal passthrough, from inside Vivi! (Ctrl+C or Ctrl+D to exit)"))
+        while true {
+            print("  " ~ ui_accb("✦") ~ " " ~ ui_hi("> "))
+            line := read_line()
+            if line == null {
+                println("")
+                break
+            }
+            if line == "\n" continue
+            if line == "exit\n" break
+
+            code := run(line)
+            if code != 0 ui_err_line("exit", string(code))
+        }
     }
 
     // exit() leaves the process at once; pending defers don't run

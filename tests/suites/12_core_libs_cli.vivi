@@ -97,8 +97,8 @@ ts := tm.clock(.TIMESTAMP)
 println(t2 > t1, ts > 1000000000)
 ", "true true")
 
-    expect_cli("cli_version", "-v", 0, "Vivi is v")
-    expect_cli("cli_no_args_usage", "", 0, "Usage:")
+    expect_cli("cli_version", "-v", 0, "✦ V I V I :: v")
+    expect_cli("cli_no_args_usage", "", 0, "› vivi <path>")
 
     // Prepare a small script + dir + shebang for CLI flags
     cli_dir := "{g_scratch}/cli_proj"
@@ -108,7 +108,7 @@ println(t2 > t1, ts > 1000000000)
     file_write("{cli_dir}/shebang_tool", "#!/usr/bin/env vivi\nprintln(\"shebang_ok\")\n")
 
     expect_cli("cli_lex_flag", "{cli_dir}/simple.vivi -lex", 0, "INT_LIT")
-    expect_cli("cli_ast_flag", "{cli_dir}/simple.vivi -ast", 0, "AST output:")
+    expect_cli("cli_ast_flag", "{cli_dir}/simple.vivi -ast", 0, "✦ AST")
     expect_cli("cli_dir_and_flag_argv", "{cli_dir} --mode=fast", 0, "dir_ok 2 fast")
     expect_cli("cli_shebang_script", "{cli_dir}/shebang_tool", 0, "shebang_ok")
 

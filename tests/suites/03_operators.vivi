@@ -99,5 +99,27 @@ x := 0x
 println(10 + \"nope\")
 ", 1, "Can't coerce non-numeric string")
 
+    expect_ok("self_append_and_side_effect_order", "
+s := \"\"
+for i := 0; i < 200; i++ \{ s = s ~ \"a\" ~ \"b\" \}
+dup := \"xy\"
+dup = dup ~ dup
+arr := [\"hi\"]
+arr[0] = arr[0] ~ \"!\"
+st := \{ buf: \"ok\" \}
+st.buf = st.buf ~ \"?\"
+p := &st.buf
+p* = p* ~ \"!\"
+x := \"OLD\"
+mut_x := () \{ x = \"NEW\"; return \"!\" \}
+x = x ~ mut_x()
+y := \"PRE\"
+mut_y := () \{ y = 123; return \"z\" \}
+y = y ~ mut_y()
+pre := \"keep\"
+for i := 0; i < 50; i++ \{ pre = \"iter\" ~ string(i) \}
+println(s.len(), dup, arr[0], st.buf, x, y, pre)
+", "400 xyxy hi! ok?! OLD! PREz iter49")
+
     suite_end()
 }

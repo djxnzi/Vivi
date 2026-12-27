@@ -94,10 +94,98 @@ static Value assign_op_eval(TokenType op, Value old, Value rhs) {
 }
 
 static void assign_apply(Value *slot, TokenType op, Value rhs, bool fresh) {
-    if (op == TOK_TILDEEQ && !fresh && str_append_inplace(slot, rhs)) return;
     if (op != TOK_ASSIGN && !fresh) rhs = assign_op_eval(op, *slot, rhs);
     value_drop(*slot);
     *slot = value_copy(rhs);
+}
+
+static bool same_place(AstNode *a, AstNode *b) {
+    if (!a || !b || a->type != b->type) return false;
+    switch (a->type) {
+        case IDENT:
+            return a->len == b->len && memcmp(a->name, b->name, (size_t)a->len) == 0;
+        case INT_LIT:
+            return a->int_val == b->int_val;
+        case STR_LIT:
+        case RUNE_LIT:
+            return a->len == b->len && memcmp(a->text, b->text, (size_t)a->len) == 0;
+        case FIELD_ACCESS:
+            return a->len == b->len && memcmp(a->field, b->field, (size_t)a->len) == 0
+                && same_place(a->object, b->object);
+        case INDEX:
+            if (a->index_count != b->index_count || !same_place(a->object, b->object)) return false;
+            for (int i = 0; i < a->index_count; i++) {
+                if (!same_place(a->indices[i], b->indices[i])) return false;
+            }
+            return true;
+        case POSTFIX:
+            return a->op == TOK_STAR && b->op == TOK_STAR && same_place(a->operand, b->operand);
+        default:
+            return false;
+    }
+}
+
+static bool try_str_append(Value *slot, AstNode *target, TokenType op, AstNode *value) {
+    if (op != TOK_TILDEEQ && op != TOK_ASSIGN) return false;
+    if (op == TOK_ASSIGN && (value->type != BINARY || value->op != TOK_TILDE)) return false;
+    if (slot->type != ValueType::Str || !slot->as.obj->refcount) return false;
+
+    int count = 0;
+    AstNode *cur = value;
+    while (cur->type == BINARY && cur->op == TOK_TILDE) {
+        count++;
+        cur = cur->left;
+    }
+    if (op == TOK_ASSIGN) {
+        if (!same_place(target, cur)) return false;
+    } else {
+        count++;
+    }
+
+    AstNode *stack_nodes[16];
+    Value stack_vals[16];
+    AstNode **nodes = count <= 16 ? stack_nodes : (AstNode**)arena_alloc(sizeof(AstNode*) * count);
+    Value *vals = count <= 16 ? stack_vals : (Value*)arena_alloc(sizeof(Value) * count);
+
+    int k = count - 1;
+    cur = value;
+    while (cur->type == BINARY && cur->op == TOK_TILDE) {
+        nodes[k--] = cur->right;
+        cur = cur->left;
+    }
+    if (op == TOK_TILDEEQ) nodes[0] = cur;
+
+    ObjStr *before = (ObjStr*)slot->as.obj;
+    const char *before_chars = before->chars;
+    int before_len = before->len;
+
+    for (int i = 0; i < count; i++) {
+        vals[i] = eval_expr(nodes[i]);
+    }
+
+    if (target->type == IDENT) {
+        EnvEntry *e = env_find(global_env, target->name, target->len);
+        if (!e) return false;
+        slot = e->static_box ? &((ObjVar*)e->static_box)->value : &e->value;
+    } else if (op == TOK_ASSIGN && (target->type == FIELD_ACCESS || target->type == INDEX)) {
+        Value *fresh_slot = resolve_place(target, false);
+        if (fresh_slot) slot = fresh_slot;
+    }
+
+    bool unchanged = (slot->type == ValueType::Str && (ObjStr*)slot->as.obj == before && before->len == before_len);
+    if ((op == TOK_TILDEEQ || unchanged) && str_append_inplace(slot, vals, count)) return true;
+
+    Value acc = (op == TOK_ASSIGN) ? make_str(before_chars, before_len) : *slot;
+    for (int i = 0; i < count; i++) {
+        acc = eval_concat(acc, vals[i]);
+    }
+    if (target->type == IDENT) {
+        env_assign(global_env, target->name, target->len, acc);
+    } else {
+        value_drop(*slot);
+        *slot = value_copy(acc);
+    }
+    return true;
 }
 
 static Value auto_deref(AstNode *obj_node, Value obj) {
@@ -121,33 +209,36 @@ static Value eval_expr(AstNode *node) {
         case RUNE_LIT:  return make_rune(node->text, node->len);
         
         case CALL: {
-            
-            if (node->callee->type == IDENT) {
-                Value maybe_builtin;
-                if (env_get(global_env, node->callee->name, node->callee->len, &maybe_builtin) &&
-                    maybe_builtin.type == ValueType::Fn && ((ObjFn*)maybe_builtin.as.obj)->is_native) {
-                    Value *arg_values = nullptr;
-                    if (node->arg_count > 0) {
-                        arg_values = (Value*)arena_alloc(sizeof(Value) * node->arg_count);
+            Value callee_cached;
+            bool has_callee_cached = false;
 
-                        ObjFn *bfn = (ObjFn*)maybe_builtin.as.obj;
-                        for (int i = 0; i < node->arg_count; i++) {
-                            arg_values[i] = eval_expr(node->args[i]);
-                            if (bfn->native == builtin_peek && node->args[i]->type == IDENT) {
-                                EnvEntry *e = env_find(global_env, node->args[i]->name, node->args[i]->len);
-                                AstNode *ann = e ? e->type_annotation : nullptr;
-                                if (ann && ann->type == UNARY && ann->op == TOK_STAR && ann->operand) {
-                                    int row = type_index(ann->operand->name, ann->operand->len);
-                                    if (row >= 0) arg_values[i].ty = (unsigned char)(row + 1);
+            if (node->callee->type == IDENT) {
+                if (env_get(global_env, node->callee->name, node->callee->len, &callee_cached)) {
+                    has_callee_cached = true;
+                    if (callee_cached.type == ValueType::Fn && ((ObjFn*)callee_cached.as.obj)->is_native) {
+                        Value *arg_values = nullptr;
+                        if (node->arg_count > 0) {
+                            arg_values = (Value*)arena_alloc(sizeof(Value) * node->arg_count);
+
+                            ObjFn *bfn = (ObjFn*)callee_cached.as.obj;
+                            for (int i = 0; i < node->arg_count; i++) {
+                                arg_values[i] = eval_expr(node->args[i]);
+                                if (bfn->native == builtin_peek && node->args[i]->type == IDENT) {
+                                    EnvEntry *e = env_find(global_env, node->args[i]->name, node->args[i]->len);
+                                    AstNode *ann = e ? e->type_annotation : nullptr;
+                                    if (ann && ann->type == UNARY && ann->op == TOK_STAR && ann->operand) {
+                                        int row = type_index(ann->operand->name, ann->operand->len);
+                                        if (row >= 0) arg_values[i].ty = (unsigned char)(row + 1);
+                                    }
                                 }
                             }
                         }
+                        return call_function((ObjFn*)callee_cached.as.obj, arg_values, node->arg_count, nullptr, node->line, node->col);
                     }
-                    return call_function((ObjFn*)maybe_builtin.as.obj, arg_values, node->arg_count, nullptr, node->line, node->col);
                 }
             }
 
-            if (node->callee->type == IDENT) {
+            if (node->callee->type == IDENT && struct_decl_count > 0) {
                 AstNode *struct_decl = find_struct_decl(node->callee->name, node->callee->len);
                 if (struct_decl) {
                     ObjStruct *s = (ObjStruct*)arena_alloc(sizeof(ObjStruct));
@@ -260,7 +351,7 @@ static Value eval_expr(AstNode *node) {
                 //return call_method_native(fa->field, fa->len, obj, arg_values, node->arg_count);
             }
 
-            Value callee = eval_expr(node->callee);
+            Value callee = has_callee_cached ? callee_cached : eval_expr(node->callee);
             if (callee.type == ValueType::Str && node->arg_count == 1) {
                 ObjStr *s = (ObjStr*)callee.as.obj;
                 Value arg = eval_expr(node->args[0]);
@@ -311,8 +402,12 @@ static Value eval_expr(AstNode *node) {
 
                 AstNode *ptype = (vi >= 0 && i >= vi) ? shape.params[vi]->type_expr : (i < shape.param_count) ? shape.params[i]->type_expr : nullptr;
 
-                if (!ptype && i < shape.param_count && is_flagged(shape.params[i])) {
-                    ptype = shape.params[i];
+                if (!ptype && i < shape.param_count) {
+                    bool arg_wants_expected = (arg->type == FIELD_ACCESS && !arg->object)
+                        || (arg->type == BINARY && arg->op == TOK_PIPE && arg->right->type == FIELD_ACCESS && !arg->right->object);
+                    if (arg_wants_expected && is_flagged(shape.params[i])) {
+                        ptype = shape.params[i];
+                    }
                 }
 
                 if ((arg->type == IDENT || arg->type == FIELD_ACCESS || arg->type == INDEX) && ptype && ptype->type == UNARY && ptype->op == TOK_STAR) {
@@ -723,6 +818,94 @@ static void run_defers(Env *env, int down_to = 0) {
     global_env = saved;
 }
 
+static bool is_varargs_name(const char *name, int len) {
+    if (!name || len != 4) return false;
+    return memcmp(name, "args", 4) == 0 || memcmp(name, "argc", 4) == 0 || memcmp(name, "argv", 4) == 0;
+}
+
+static const unsigned char FN_SCANNED      = 1;
+static const unsigned char FN_USES_VARARGS = 2;
+static const unsigned char FN_CAN_ESCAPE   = 4;
+
+static void scan_fn_ast(AstNode *n, bool root_fn, unsigned char *flags) {
+    if (!n) return;
+    if (!root_fn && (n->type == FN_LIT || n->type == FN_DECL || n->type == METHOD)) {
+        *flags |= FN_CAN_ESCAPE;
+        return;
+    }
+    if (n->type == STRUCT_LIT || n->type == DEFER_STMT || n->type == IMPORT) {
+        *flags |= FN_CAN_ESCAPE;
+    }
+
+    if (n->type == IDENT || n->type == IMMUT_DECL || n->type == MUT_DECL || n->type == PARAM) {
+        if (is_varargs_name(n->name, n->len)) *flags |= FN_USES_VARARGS;
+    }
+    if (n->type == FOR_IN) {
+        if (is_varargs_name(n->key_name, n->key_len) || is_varargs_name(n->val_name, n->val_len)) *flags |= FN_USES_VARARGS;
+    }
+    if (n->type == TRY_STMT && is_varargs_name(n->catch_name, n->catch_len)) *flags |= FN_USES_VARARGS;
+
+    if (root_fn) {
+        for (int i = 0; i < n->param_count; i++) {
+            AstNode *p = n->params[i];
+            if (p->is_variadic || is_varargs_name(p->name, p->len)) *flags |= FN_USES_VARARGS;
+            scan_fn_ast(p->value, false, flags);
+        }
+        scan_fn_ast(n->body, false, flags);
+        return;
+    }
+
+    scan_fn_ast(n->left, false, flags);
+    scan_fn_ast(n->right, false, flags);
+    scan_fn_ast(n->operand, false, flags);
+    scan_fn_ast(n->cond, false, flags);
+    scan_fn_ast(n->then_expr, false, flags);
+    scan_fn_ast(n->else_expr, false, flags);
+    scan_fn_ast(n->callee, false, flags);
+    scan_fn_ast(n->object, false, flags);
+    scan_fn_ast(n->key, false, flags);
+    scan_fn_ast(n->value, false, flags);
+    scan_fn_ast(n->target, false, flags);
+    scan_fn_ast(n->then_branch, false, flags);
+    scan_fn_ast(n->else_branch, false, flags);
+    scan_fn_ast(n->start, false, flags);
+    scan_fn_ast(n->end, false, flags);
+    scan_fn_ast(n->init, false, flags);
+    scan_fn_ast(n->incr, false, flags);
+    scan_fn_ast(n->iterable, false, flags);
+    scan_fn_ast(n->try_block, false, flags);
+    scan_fn_ast(n->catch_block, false, flags);
+    scan_fn_ast(n->scrutinee, false, flags);
+    scan_fn_ast(n->guard, false, flags);
+    scan_fn_ast(n->label, false, flags);
+    scan_fn_ast(n->expr, false, flags);
+    scan_fn_ast(n->block, false, flags);
+    scan_fn_ast(n->body, false, flags);
+    scan_fn_ast(n->type_size, false, flags);
+
+    for (int i = 0; i < n->arg_count; i++)    scan_fn_ast(n->args[i], false, flags);
+    for (int i = 0; i < n->index_count; i++)  scan_fn_ast(n->indices[i], false, flags);
+    for (int i = 0; i < n->stmt_count; i++)   scan_fn_ast(n->stmts[i], false, flags);
+    for (int i = 0; i < n->decl_count; i++)   scan_fn_ast(n->decls[i], false, flags);
+    for (int i = 0; i < n->target_count; i++) {
+        if (is_varargs_name(n->targets[i]->name, n->targets[i]->len)) *flags |= FN_USES_VARARGS;
+    }
+    for (int i = 0; i < n->case_count; i++)   scan_fn_ast(n->cases[i], false, flags);
+    if (n->items)  for (int i = 0; i < n->count; i++)       scan_fn_ast(n->items[i], false, flags);
+    if (n->fields) for (int i = 0; i < n->count; i++)       scan_fn_ast(n->fields[i], false, flags);
+    if (n->fields) for (int i = 0; i < n->field_count; i++) scan_fn_ast(n->fields[i], false, flags);
+}
+
+static unsigned char get_fn_flags(AstNode *decl) {
+    if (!decl) return FN_SCANNED | FN_USES_VARARGS | FN_CAN_ESCAPE;
+    if (!(decl->fn_flags & FN_SCANNED)) {
+        unsigned char flags = FN_SCANNED;
+        scan_fn_ast(decl, true, &flags);
+        decl->fn_flags = flags;
+    }
+    return decl->fn_flags;
+}
+
 static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *self, int call_line, int call_col, Value *out_self, AstNode *call_node) {
     if (call_line > 0) {
         current_line = call_line;
@@ -742,7 +925,16 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
 
     Scope scope = scope_open();
 
-    Env *call_env = env_new(fn->closure);
+    unsigned char fn_flags = get_fn_flags(fn->decl);
+    Env stack_env;
+    EnvEntry stack_entries[8];
+    Env *call_env;
+    if (fn_flags & FN_CAN_ESCAPE) {
+        call_env = env_new(fn->closure);
+    } else {
+        env_init_stack(&stack_env, stack_entries, 8, fn->closure);
+        call_env = &stack_env;
+    }
     call_env->loop_floor = loop_stack_count;
     call_env->caller = global_env;
     call_env->call_name = shape.name;
@@ -793,7 +985,12 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
         }
     }
 
-    bind_implicits(call_env, self, true, vi >= 0 ? arg_values + vi : arg_values, vi >= 0 ? tail_count : arg_count);
+    bool need_varargs = vi >= 0 || (fn_flags & FN_USES_VARARGS);
+    if (self || need_varargs) {
+        bind_implicits(call_env, self, need_varargs,
+            need_varargs ? (vi >= 0 ? arg_values + vi : arg_values) : nullptr,
+            need_varargs ? (vi >= 0 ? tail_count : arg_count) : 0);
+    }
 
     const char *saved_file = current_file;
     const char *saved_source = program_source;
@@ -913,6 +1110,9 @@ static Value call_function(ObjFn *fn, Value *arg_values, int arg_count, Value *s
         }
     }
     if (has_priv_fn && !returned_value) {
+        if (call_env->on_stack) {
+            call_env = env_promote_stack(call_env);
+        }
         ObjFrame *frame = (ObjFrame*)arena_alloc(sizeof(ObjFrame));
         frame->obj.type = ValueType::Frame;
         frame->obj.refcount = 0;
@@ -957,10 +1157,11 @@ static Value call_method(ObjFn *fn, AstNode *receiver_expr, Value obj, Value *ar
     Value result = call_function(fn, arg_values, arg_count, &obj, line, col, &out_self, call_node);
     if (receiver_expr->type == IDENT) {
         EnvEntry *e = env_find(global_env, receiver_expr->name, receiver_expr->len);
-        Value cur;
-        bool held = e && env_get(global_env, receiver_expr->name, receiver_expr->len, &cur) && cur.as.obj == out_self.as.obj;
-        if (e && !e->is_const && !held) {
-            env_assign(global_env, receiver_expr->name, receiver_expr->len, out_self);
+        if (e && !e->is_const) {
+            Value cur = e->static_box ? ((ObjVar*)e->static_box)->value : e->value;
+            if (cur.as.obj != out_self.as.obj) {
+                env_assign(global_env, receiver_expr->name, receiver_expr->len, out_self);
+            }
         }
     }
     return result;

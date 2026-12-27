@@ -1,0 +1,1032 @@
+#scope local {
+    #import "core/io"
+    #import "core/strings"
+    #import "core/sys" as sys
+}
+
+// border styles
+TuiBorder :: {
+    None,
+    Single,
+    Rounded,
+    Double,
+    Heavy,
+    Ascii
+}
+
+// draw order, low to high. Background can't be focused, Modal locks input
+TuiLayer :: {
+    Background,
+    Normal,
+    Floating,
+    Modal
+}
+
+// what lives inside a box
+// Text: wrapped scrollable text. List: selectable rows. Input: text log + entry line
+TuiKind :: {
+    Text,
+    List,
+    Input
+}
+
+TUI_MIN_W :: 8
+TUI_MIN_H :: 3
+
+// boxes are addressed by id (their index). arrays copy on assign,
+// so always change them through these globals
+tui_boxes := []
+tui_raw := []       // per box: the lines you gave it (List items live here)
+tui_wrapped := []   // per box: raw lines wrapped to the current width
+tui_order := []     // ids, bottom to top
+
+TUI_W := 80
+TUI_H := 24
+tui_focus := 0 - 1
+tui_locked := 0 - 1
+tui_dirty_all := true
+
+tui_has := (s, letter) {
+    for i := 0; i < _len(s); i++ {
+        if s.char_at(i) == letter { return true }
+    }
+    return false
+}
+
+tui_repeat := (s, n) {
+    if n <= 0 { return "" }
+    out := ""
+    chunk := string(s)
+    while n > 0 {
+        if (n & 1) != 0 { out ~= chunk }
+        n = n >> 1
+        if n > 0 { chunk ~= chunk }
+    }
+    return out
+}
+
+tui_clamp := (v, lo, hi) {
+    if v > hi { v = hi }
+    if v < lo { v = lo }
+    return v
+}
+
+// utf-8 continuation byte: takes no column of its own
+tui_is_cont := (ch) {
+    c := i32(ch)
+    return c >= 128 and c < 192
+}
+
+tui_width := (s) {
+    n := 0
+    for i := 0; i < _len(s); i++ {
+        if !tui_is_cont(s.char_at(i)) { n++ }
+    }
+    return n
+}
+
+// cut or pad to exactly w columns
+tui_fit := (s, w) {
+    out := ""
+    n := 0
+    for i := 0; i < _len(s); i++ {
+        ch := s.char_at(i)
+        if !tui_is_cont(ch) {
+            if n >= w { break }
+            n++
+        }
+        out ~= ch
+    }
+    return out ~ tui_repeat(" ", w - n)
+}
+
+// keeps the end of a string (for long input lines)
+tui_tail := (s, w) {
+    skip := tui_width(s) - w
+    if skip <= 0 { return s }
+    seen := 0
+    for i := 0; i < _len(s); i++ {
+        if !tui_is_cont(s.char_at(i)) {
+            if seen == skip { return substring(s, i, _len(s)) }
+            seen++
+        }
+    }
+    return ""
+}
+
+// tabs become spaces, other control chars are dropped so content can't move the cursor
+tui_clean := (s) {
+    out := ""
+    for i := 0; i < _len(s); i++ {
+        ch := s.char_at(i)
+        c := i32(ch)
+        if c == 9 { out ~= "    " }
+        else if c >= 32 and c != 127 { out ~= ch }
+    }
+    return out
+}
+
+// word wrap one line to w columns, always returns at least one row
+tui_wrap_line := (line, w) {
+    out := []
+    cur := ""
+    n := 0
+    space := 0 - 1    // index in cur of the last space
+    space_n := 0      // column count before that space
+    for i := 0; i < _len(line); i++ {
+        ch := line.char_at(i)
+        if !tui_is_cont(ch) {
+            if n >= w {
+                if ch == " " {
+                    out.push(cur)
+                    cur = ""
+                    space = 0 - 1
+                    n = 0
+                    continue
+                }
+                if space > 0 {
+                    head := substring(cur, 0, space)
+                    out.push(head ~ tui_repeat(" ", w - space_n))
+                    cur = substring(cur, space + 1, _len(cur))
+                    n = w - space_n - 1
+                } else {
+                    out.push(cur)
+                    cur = ""
+                    n = 0
+                }
+                space = 0 - 1
+            }
+            n++
+        }
+        if ch == " " { space = _len(cur); space_n = n - 1 }
+        cur ~= ch
+    }
+    out.push(cur ~ tui_repeat(" ", w - n))
+    return out
+}
+
+tui_in := ""            // unparsed input
+tui_pasting := false
+tui_drag := 0 - 1       // box being dragged
+tui_drag_sides := ""    // sides being dragged, "" means moving
+tui_drag_dx := 0
+tui_drag_dy := 0
+tui_poll_mem := _mmap(16)
+
+tui_read_size := () {
+    sz := sys.term_size()
+    TUI_W = sz[0]
+    TUI_H = sz[1]
+}
+
+tui_init := () {
+    sys.tty_raw()
+    sys.sigwinch_init()
+    // alt screen, mouse press + drag, sgr mouse coords, bracketed paste
+    print(CSI ~ "?1049h" ~ CSI ~ "?1000h" ~ CSI ~ "?1002h" ~ CSI ~ "?1006h" ~ CSI ~ "?2004h")
+    tui_read_size()
+    tui_dirty_all = true
+}
+
+tui_shutdown := () {
+    print(CSI ~ "?2004l" ~ CSI ~ "?1006l" ~ CSI ~ "?1002l" ~ CSI ~ "?1000l" ~ CSI ~ "?1049l" ~ CSI ~ "?25h")
+    sys.sigwinch_close()
+    sys.tty_restore()
+}
+
+// type: "none", "key", "submit", "select", "drag", "resize"
+tui_event := (type, id, value) {
+    return { type: type, id: id, value: value }
+}
+
+tui_ready := (ms) {
+    if tui_poll_mem == null { return true }
+    for i := 0; i < 8; i++ { _poke(tui_poll_mem + i, 0) }
+    _poke(tui_poll_mem + 4, 1)
+    return _exec(7, tui_poll_mem, 1, ms, 0, 0, 0) != 0
+}
+
+// keys
+
+tui_key := (key) {
+    id := tui_focus
+    if key == "tab" or key == "shift+tab" {
+        d := 1
+        if key == "shift+tab" { d = 0 - 1 }
+        tui_focus_next(d)
+        return null
+    }
+    if !tui_visible(id) { return tui_event("key", id, key) }
+
+    g := tui_geom(id)
+    if tui_boxes[id].resizable {
+        if key == "shift+left"  { tui_resize(id, g[2] - 1, g[3]); return null }
+        if key == "shift+right" { tui_resize(id, g[2] + 1, g[3]); return null }
+        if key == "shift+up"    { tui_resize(id, g[2], g[3] - 1); return null }
+        if key == "shift+down"  { tui_resize(id, g[2], g[3] + 1); return null }
+    }
+    if tui_boxes[id].movable {
+        if key == "alt+left"  { tui_move(id, g[0] - 1, g[1]); return null }
+        if key == "alt+right" { tui_move(id, g[0] + 1, g[1]); return null }
+        if key == "alt+up"    { tui_move(id, g[0], g[1] - 1); return null }
+        if key == "alt+down"  { tui_move(id, g[0], g[1] + 1); return null }
+    }
+
+    v := tui_view(id)
+    step := 0
+    if key == "up" { step = 0 - 1 }
+    if key == "down" { step = 1 }
+    if key == "pgup" { step = 0 - v[1] }
+    if key == "pgdn" { step = v[1] }
+    if key == "home" { step = 0 - tui_count(id) }
+    if key == "end" { step = tui_count(id) }
+    if step != 0 {
+        if tui_boxes[id].kind == TuiKind.List { tui_select(id, tui_boxes[id].sel + step) }
+        else { tui_scroll(id, step) }
+        return null
+    }
+
+    if tui_boxes[id].kind == TuiKind.List and key == "enter" {
+        if tui_raw[id].len == 0 { return null }
+        return tui_event("select", id, tui_raw[id][tui_boxes[id].sel])
+    }
+
+    if tui_boxes[id].kind == TuiKind.Input {
+        if key == "enter" {
+            text := tui_boxes[id].entry
+            if _len(text) == 0 { return null }
+            tui_boxes[id].entry = ""
+            tui_append(id, text)
+            tui_scroll_to(id, tui_max_scroll(id))
+            return tui_event("submit", id, text)
+        }
+        if key == "backspace" {
+            t := tui_boxes[id].entry
+            n := _len(t) - 1
+            while n > 0 and tui_is_cont(t.char_at(n)) { n-- }
+            if n >= 0 {
+                tui_boxes[id].entry = substring(t, 0, n)
+                tui_mark(id)
+            }
+            return null
+        }
+    }
+    return tui_event("key", id, key)
+}
+
+// printable characters
+tui_char := (ch) {
+    id := tui_focus
+    if tui_visible(id) and tui_boxes[id].kind == TuiKind.Input {
+        tui_boxes[id].entry ~= ch
+        tui_mark(id)
+        return null
+    }
+    return tui_event("key", id, ch)
+}
+
+// mouse input stuff
+
+// which sides a press at x, y would drag, "" for none
+tui_grab_at := (id, x, y) {
+    if !tui_boxes[id].resizable { return "" }
+    g := tui_geom(id)
+    l := x == g[0]
+    r := x == g[0] + g[2] - 1
+    t := y == g[1]
+    b := y == g[1] + g[3] - 1
+    corner := (l or r) and (t or b)
+    if tui_boxes[id].grab == "corner" and !corner { return "" }
+    // the title bar still moves a movable box
+    if t and !corner and tui_boxes[id].movable { return "" }
+    sides := tui_boxes[id].sides
+    out := ""
+    if l and tui_has(sides, "l") { out ~= "l" }
+    if r and tui_has(sides, "r") { out ~= "r" }
+    if t and tui_has(sides, "t") { out ~= "t" }
+    if b and tui_has(sides, "b") { out ~= "b" }
+    return out
+}
+
+tui_drag_to := (id, x, y) {
+    g := tui_geom(id)
+    x1 := g[0]
+    y1 := g[1]
+    x2 := x1 + g[2] - 1
+    y2 := y1 + g[3] - 1
+    if tui_has(tui_drag_sides, "l") { x1 = tui_clamp(x, 1, x2 - TUI_MIN_W + 1) }
+    if tui_has(tui_drag_sides, "r") { x2 = tui_clamp(x, x1 + TUI_MIN_W - 1, TUI_W) }
+    if tui_has(tui_drag_sides, "t") { y1 = tui_clamp(y, 1, y2 - TUI_MIN_H + 1) }
+    if tui_has(tui_drag_sides, "b") { y2 = tui_clamp(y, y1 + TUI_MIN_H - 1, TUI_H) }
+    w := x2 - x1 + 1
+    h := y2 - y1 + 1
+    if x1 != g[0] or y1 != g[1] or w != g[2] or h != g[3] { tui_place(id, x1, y1, w, h) }
+}
+
+tui_hit := (x, y) {
+    found := 0 - 1
+    for id in tui_order {
+        if !tui_visible(id) { continue }
+        g := tui_geom(id)
+        if x >= g[0] and x < g[0] + g[2] and y >= g[1] and y < g[1] + g[3] { found = id }
+    }
+    return found
+}
+
+tui_mouse := (b, x, y, press) {
+    if !press {
+        tui_drag = 0 - 1
+        return null
+    }
+    // motion while a button is held
+    if (b & 32) != 0 {
+        if !tui_visible(tui_drag) { return null }
+        if _len(tui_drag_sides) > 0 { tui_drag_to(tui_drag, x, y) }
+        else { tui_move(tui_drag, x - tui_drag_dx, y - tui_drag_dy) }
+        return tui_event("drag", tui_drag, "")
+    }
+
+    id := tui_hit(x, y)
+    if tui_locked >= 0 and id != tui_locked { return null }
+    if id < 0 { return null }
+
+    if (b & 64) != 0 {
+        d := 3
+        if (b & 1) == 0 { d = 0 - 3 }
+        tui_scroll(id, d)
+        return null
+    }
+    if (b & 3) != 0 or !tui_can_focus(id) { return null }
+
+    tui_set_focus(id)
+    tui_raise(id)
+    g := tui_geom(id)
+    sides := tui_grab_at(id, x, y)
+    if _len(sides) > 0 {
+        tui_drag = id
+        tui_drag_sides = sides
+        return null
+    }
+    if tui_boxes[id].movable and y == g[1] {
+        tui_drag = id
+        tui_drag_sides = ""
+        tui_drag_dx = x - g[0]
+        tui_drag_dy = y - g[1]
+        return null
+    }
+    if tui_boxes[id].kind == TuiKind.List {
+        pad := 0
+        if tui_boxes[id].border != TuiBorder.None { pad = 1 }
+        v := tui_view(id)
+        row := y - g[1] - pad
+        i := tui_boxes[id].scroll + row
+        if row >= 0 and row < v[1] and i < tui_raw[id].len {
+            tui_select(id, i)
+            return tui_event("select", id, tui_raw[id][i])
+        }
+    }
+    return null
+}
+
+// parsing
+
+tui_arrow := (f) {
+    if f == 65 { return "up" }
+    if f == 66 { return "down" }
+    if f == 67 { return "right" }
+    if f == 68 { return "left" }
+    if f == 72 { return "home" }
+    if f == 70 { return "end" }
+    return ""
+}
+
+tui_csi := (params, f) {
+    if f == 126 and params == "200" { tui_pasting = true; return null }
+    if f == 126 and params == "201" { tui_pasting = false; return null }
+    if tui_pasting { return null }
+
+    if has_prefix(params, "<") {
+        p := split(substring(params, 1, _len(params)), ";")
+        if p.len < 3 { return null }
+        return tui_mouse(i32(p[0]), i32(p[1]), i32(p[2]), f == 77)
+    }
+    if f == 90 { return tui_key("shift+tab") }
+    if f == 126 {
+        if params == "5" { return tui_key("pgup") }
+        if params == "6" { return tui_key("pgdn") }
+        if params == "1" or params == "7" { return tui_key("home") }
+        if params == "4" or params == "8" { return tui_key("end") }
+        return null
+    }
+    name := tui_arrow(f)
+    if _len(name) == 0 { return null }
+    if params == "1;2" { name = "shift+" ~ name }
+    if params == "1;3" { name = "alt+" ~ name }
+    return tui_key(name)
+}
+
+tui_eat := (n) { tui_in = substring(tui_in, n, _len(tui_in)) }
+
+// consumes buffered input until something is worth reporting.
+// returns null when the buffer is empty or holds half a sequence
+tui_process := () {
+    while _len(tui_in) > 0 {
+        ch := tui_in.char_at(0)
+        code := i32(rune(ch))
+        ev := null
+
+        if code == 27 {
+            if _len(tui_in) < 2 { return null }
+            second := tui_in.char_at(1)
+            if second == "[" {
+                j := 2
+                found := false
+                while j < _len(tui_in) {
+                    f := i32(rune(tui_in.char_at(j)))
+                    if f >= 64 and f <= 126 {
+                        found = true
+                        break
+                    }
+                    j++
+                }
+                if !found { return null }
+                params := substring(tui_in, 2, j)
+                final_code := i32(rune(tui_in.char_at(j)))
+                tui_eat(j + 1)
+                ev = tui_csi(params, final_code)
+            } else if second == "O" {
+                if _len(tui_in) < 3 { return null }
+                name := tui_arrow(i32(rune(tui_in.char_at(2))))
+                tui_eat(3)
+                if _len(name) > 0 { ev = tui_key(name) }
+            } else {
+                tui_eat(1)
+                ev = tui_key("esc")
+            }
+        } else {
+            tui_eat(1)
+            if tui_pasting {
+                // newlines in a paste must not submit
+                if code == 13 or code == 10 or code == 9 { ev = tui_char(" ") }
+                else if code >= 32 and code != 127 { ev = tui_char(ch) }
+            }
+            else if code == 13 or code == 10 { ev = tui_key("enter") }
+            else if code == 9 { ev = tui_key("tab") }
+            else if code == 127 or code == 8 { ev = tui_key("backspace") }
+            else if code >= 1 and code <= 26 { ev = tui_key("ctrl+" ~ string(rune(code + 96))) }
+            else if code >= 32 { ev = tui_char(ch) }
+        }
+
+        if ev != null { return ev }
+    }
+    return null
+}
+
+tui_on_resize := () {
+    tui_read_size()
+    for s in tui_splits { tui_apply_split(s) }
+    for id := 0; id < tui_boxes.len; id++ {
+        if tui_ok(id) {
+            tui_rewrap(id)
+            tui_scroll(id, 0)
+        }
+    }
+    tui_dirty_all = true
+}
+
+// renders if needed, then waits up to ms for the next event
+tui_poll := (ms) {
+    while true {
+        if sys.sigwinch_poll() {
+            tui_on_resize()
+            tui_render()
+            return tui_event("resize", 0 - 1, "")
+        }
+        ev := tui_process()
+        if ev != null { return ev }
+        tui_render()
+
+        wait := ms
+        if _len(tui_in) > 0 { wait = 30 }
+        if tui_ready(wait) {
+            data := _read(0, 4096)
+            if data != null and _len(data) > 0 {
+                tui_in ~= data
+                continue
+            }
+        }
+        // timed out a lone ESC
+        if _len(tui_in) > 0 {
+            lone := _len(tui_in) == 1
+            tui_in = ""
+            if lone {
+                ev = tui_key("esc")
+                if ev != null { return ev }
+            }
+            continue
+        }
+        return tui_event("none", 0 - 1, "")
+    }
+}
+
+tui_ok := (id) {
+    if id < 0 or id >= tui_boxes.len { return false }
+    return tui_boxes[id].alive
+}
+
+tui_visible := (id) {
+    if !tui_ok(id) { return false }
+    return tui_boxes[id].shown
+}
+
+// [x, y, w, h] as drawn: kept inside the terminal without losing the stored values
+tui_geom := (id) {
+    w := tui_clamp(tui_boxes[id].w, TUI_MIN_W, TUI_W)
+    h := tui_clamp(tui_boxes[id].h, TUI_MIN_H, TUI_H)
+    x := tui_clamp(tui_boxes[id].x, 1, TUI_W - w + 1)
+    y := tui_clamp(tui_boxes[id].y, 1, TUI_H - h + 1)
+    return [x, y, w, h]
+}
+
+// size of the content area (inside border and entry line)
+tui_view := (id) {
+    g := tui_geom(id)
+    w := g[2]
+    h := g[3]
+    if tui_boxes[id].border != TuiBorder.None {
+        w -= 2
+        h -= 2
+    }
+    if tui_boxes[id].kind == TuiKind.Input { h -= 1 }
+    if h < 0 { h = 0 }
+    return [w, h]
+}
+
+tui_mark := (id) {
+    if tui_ok(id) { tui_boxes[id].dirty = true }
+}
+
+tui_count := (id) {
+    if tui_boxes[id].kind == TuiKind.List { return tui_raw[id].len }
+    return tui_wrapped[id].len
+}
+
+tui_max_scroll := (id) {
+    v := tui_view(id)
+    m := tui_count(id) - v[1]
+    if m < 0 { return 0 }
+    return m
+}
+
+tui_scroll_to := (id, line) {
+    n := tui_clamp(line, 0, tui_max_scroll(id))
+    if n != tui_boxes[id].scroll {
+        tui_boxes[id].scroll = n
+        tui_mark(id)
+    }
+}
+
+tui_scroll := (id, d) { tui_scroll_to(id, tui_boxes[id].scroll + d) }
+
+tui_rewrap := (id) {
+    if tui_boxes[id].kind == TuiKind.List { return }
+    v := tui_view(id)
+    if tui_boxes[id].wrap_w == v[0] { return }
+    out := []
+    for line in tui_raw[id] {
+        for part in tui_wrap_line(line, v[0]) { out.push(part) }
+    }
+    tui_wrapped[id] = out
+    tui_boxes[id].wrap_w = v[0]
+}
+
+tui_select := (id, i) {
+    n := tui_raw[id].len
+    if n == 0 { return }
+    i = tui_clamp(i, 0, n - 1)
+    if i != tui_boxes[id].sel {
+        tui_boxes[id].sel = i
+        tui_mark(id)
+    }
+    v := tui_view(id)
+    if i < tui_boxes[id].scroll { tui_scroll_to(id, i) }
+    else if i >= tui_boxes[id].scroll + v[1] { tui_scroll_to(id, i - v[1] + 1) }
+}
+
+tui_can_focus := (id) {
+    if !tui_visible(id) { return false }
+    return tui_boxes[id].layer != TuiLayer.Background
+}
+
+tui_set_focus := (id) {
+    if !tui_can_focus(id) { return }
+    if tui_locked >= 0 and id != tui_locked { return }
+    if id == tui_focus { return }
+    tui_mark(tui_focus)
+    tui_focus = id
+    tui_mark(id)
+}
+
+tui_focus_next := (d) {
+    n := tui_boxes.len
+    if n == 0 or tui_locked >= 0 { return }
+    id := tui_focus
+    for i := 0; i < n; i++ {
+        id = (id + d + n) % n
+        if tui_can_focus(id) {
+            tui_set_focus(id)
+            return
+        }
+    }
+}
+
+// keeps tui_order sorted by layer, id goes to the top of its own layer
+tui_raise := (id) {
+    out := []
+    placed := false
+    for other in tui_order {
+        if other == id { continue }
+        if !placed and tui_boxes[other].layer > tui_boxes[id].layer {
+            out.push(id)
+            placed = true
+        }
+        out.push(other)
+    }
+    if !placed { out.push(id) }
+    tui_order = out
+    tui_mark(id)
+}
+
+// all input goes to this box until tui_unlock()
+tui_lock := (id) {
+    if !tui_can_focus(id) { return }
+    tui_locked = 0 - 1
+    tui_set_focus(id)
+    tui_locked = id
+    tui_raise(id)
+}
+
+tui_unlock := () {
+    tui_mark(tui_locked)
+    tui_locked = 0 - 1
+}
+
+// returns the new box id
+tui_box := (kind, title, x, y, w, h) {
+    id := tui_boxes.len
+    tui_boxes.push({
+        kind: kind,
+        title: title,
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        border: TuiBorder.Single,
+        layer: TuiLayer.Normal,
+        style: "",          // SGR params for the whole box, eg "37;44"
+        accent: "36",       // SGR params for the focused border
+        shown: true,
+        alive: true,
+        dirty: true,
+        movable: false,
+        resizable: false,
+        grab: "corner",     // "corner" or "edge" (the whole bar)
+        sides: "rb",        // sides that can move: any of l r t b
+        scroll: 0,
+        sel: 0,
+        entry: "",
+        prev_lock: 0 - 1,
+        prev_focus: 0 - 1,
+        wrap_w: 0 - 1
+    })
+    tui_raw.push([])
+    tui_wrapped.push([])
+    tui_raise(id)
+    if tui_focus < 0 { tui_set_focus(id) }
+    return id
+}
+
+tui_set_layer := (id, layer) {
+    tui_boxes[id].layer = layer
+    tui_raise(id)
+    tui_dirty_all = true
+    if layer == TuiLayer.Modal and tui_visible(id) {
+        tui_boxes[id].prev_lock = tui_locked
+        tui_lock(id)
+    } else if layer == TuiLayer.Background and tui_focus == id {
+        tui_focus = 0 - 1
+        tui_focus_next(1)
+    }
+}
+
+tui_show := (id) {
+    if !tui_ok(id) or tui_boxes[id].shown { return }
+    tui_boxes[id].shown = true
+    tui_dirty_all = true
+    tui_raise(id)
+    if tui_boxes[id].layer == TuiLayer.Modal {
+        tui_boxes[id].prev_focus = tui_focus
+        tui_boxes[id].prev_lock = tui_locked
+        tui_lock(id)
+    }
+}
+
+tui_hide := (id) {
+    if !tui_visible(id) { return }
+    tui_boxes[id].shown = false
+    tui_dirty_all = true
+    if tui_locked == id {
+        tui_locked = 0 - 1
+        prev := tui_boxes[id].prev_lock
+        if tui_visible(prev) { tui_lock(prev) }
+    }
+    if tui_focus == id {
+        tui_focus = 0 - 1
+        // topmost box that can take focus
+        for other in tui_order {
+            if tui_can_focus(other) { tui_focus = other }
+        }
+        // a closing popup hands focus back to whoever had it
+        back := tui_boxes[id].prev_focus
+        if tui_can_focus(back) { tui_focus = back }
+        tui_mark(tui_focus)
+    }
+}
+
+tui_close := (id) {
+    if !tui_ok(id) { return }
+    tui_hide(id)
+    tui_boxes[id].alive = false
+    tui_raw[id] = []
+    tui_wrapped[id] = []
+    tui_boxes[id].wrap_w = 0 - 1
+    tui_dirty_all = true
+}
+
+tui_move := (id, x, y) {
+    g := tui_geom(id)
+    x = tui_clamp(x, 1, TUI_W - g[2] + 1)
+    y = tui_clamp(y, 1, TUI_H - g[3] + 1)
+    if x == g[0] and y == g[1] { return }
+    tui_boxes[id].x = x
+    tui_boxes[id].y = y
+    tui_dirty_all = true
+}
+
+tui_resize := (id, w, h) {
+    g := tui_geom(id)
+    sides := tui_boxes[id].sides
+    if !tui_has(sides, "l") and !tui_has(sides, "r") { w = g[2] }
+    if !tui_has(sides, "t") and !tui_has(sides, "b") { h = g[3] }
+    w = tui_clamp(w, TUI_MIN_W, TUI_W - g[0] + 1)
+    h = tui_clamp(h, TUI_MIN_H, TUI_H - g[1] + 1)
+    if w == g[2] and h == g[3] { return }
+    tui_boxes[id].w = w
+    tui_boxes[id].h = h
+    tui_rewrap(id)
+    tui_scroll(id, 0)
+    tui_dirty_all = true
+}
+
+tui_set_border := (id, border) {
+    tui_boxes[id].border = border
+    tui_rewrap(id)
+    tui_dirty_all = true
+}
+
+tui_set_title := (id, title) {
+    tui_boxes[id].title = title
+    tui_mark(id)
+}
+
+tui_set_style := (id, style, accent) {
+    tui_boxes[id].style = style
+    tui_boxes[id].accent = accent
+    tui_mark(id)
+}
+
+tui_set_movable := (id, on) {
+    tui_boxes[id].movable = on
+    tui_mark(id)
+}
+
+tui_set_resizable := (id, on) {
+    tui_boxes[id].resizable = on
+    tui_mark(id)
+}
+
+// add text (may contain newlines). follows the bottom if you were already there
+tui_append := (id, text) {
+    follow := tui_boxes[id].scroll >= tui_max_scroll(id)
+    v := tui_view(id)
+    if tui_boxes[id].kind != TuiKind.List and tui_raw[id].len > 0 and tui_boxes[id].wrap_w != v[0] {
+        tui_rewrap(id)
+    }
+    s := string(text)
+    pieces := [""]      // split panics on "", but a blank line is still valid
+    if _len(s) > 0 { pieces = split(s, "\n") }
+    for piece in pieces {
+        line := tui_clean(piece)
+        tui_raw[id].push(line)
+        if tui_boxes[id].kind != TuiKind.List {
+            for part in tui_wrap_line(line, v[0]) { tui_wrapped[id].push(part) }
+        }
+    }
+    if tui_boxes[id].kind != TuiKind.List { tui_boxes[id].wrap_w = v[0] }
+    if follow and tui_boxes[id].kind != TuiKind.List { tui_scroll_to(id, tui_max_scroll(id)) }
+    tui_mark(id)
+}
+
+// replace the contents, starting from the top
+tui_set_text := (id, text) {
+    tui_raw[id] = []
+    tui_wrapped[id] = []
+    tui_boxes[id].wrap_w = 0 - 1
+    tui_boxes[id].scroll = 0
+    tui_boxes[id].sel = 0
+    if _len(string(text)) > 0 { tui_append(id, text) } else { tui_mark(id) }
+    tui_boxes[id].scroll = 0
+}
+
+tui_set_items := (id, items) {
+    out := []
+    for item in items { out.push(tui_clean(string(item))) }
+    tui_raw[id] = out
+    tui_boxes[id].scroll = 0
+    tui_boxes[id].sel = 0
+    tui_mark(id)
+}
+
+// mode: "corner" or "edge". sides: any of "l" "r" "t" "b", eg "r" or "rb"
+tui_set_grab := (id, mode, sides) {
+    tui_boxes[id].grab = mode
+    tui_boxes[id].sides = sides
+    tui_mark(id)
+}
+
+tui_place := (id, x, y, w, h) {
+    if !tui_ok(id) { return }
+    tui_boxes[id].x = x
+    tui_boxes[id].y = y
+    tui_boxes[id].w = w
+    tui_boxes[id].h = h
+    tui_rewrap(id)
+    tui_scroll(id, 0)
+    tui_dirty_all = true
+}
+
+tui_splits := []
+
+tui_apply_split := (s) {
+    w := s.w
+    h := s.h
+    if w <= 0 { w = TUI_W - s.x + 1 }
+    if h <= 0 { h = TUI_H - s.y + 1 }
+    half := w / 2
+    tui_place(s.a, s.x, s.y, half, h)
+    tui_place(s.b, s.x + half, s.y, w - half, h)
+}
+
+// a goes left, b goes right. 0 for w or h means "to the screen edge"
+tui_split := (a, b, x, y, w, h) {
+    s := { a: a, b: b, x: x, y: y, w: w, h: h }
+    tui_splits.push(s)
+    tui_apply_split(s)
+}
+
+// top left, top right, bottom left, bottom right, horizontal, vertical
+tui_border_chars := (border) {
+    if border == TuiBorder.Rounded { return ["╭", "╮", "╰", "╯", "─", "│"] }
+    if border == TuiBorder.Double  { return ["╔", "╗", "╚", "╝", "═", "║"] }
+    if border == TuiBorder.Heavy   { return ["┏", "┓", "┗", "┛", "━", "┃"] }
+    if border == TuiBorder.Ascii   { return ["+", "+", "+", "+", "-", "|"] }
+    return ["┌", "┐", "└", "┘", "─", "│"]
+}
+
+tui_at := (x, y) { return CSI ~ string(y) ~ ";" ~ string(x) ~ "H" }
+
+tui_sgr := (params) {
+    if _len(params) == 0 { return CSI ~ "0m" }
+    return CSI ~ "0;" ~ params ~ "m"
+}
+
+tui_draw_box := (id) {
+    g := tui_geom(id)
+    x := g[0]
+    y := g[1]
+    w := g[2]
+    h := g[3]
+    v := tui_view(id)
+    base := tui_sgr(tui_boxes[id].style)
+    edge := base
+    if id == tui_focus { edge = base ~ CSI ~ "1;" ~ tui_boxes[id].accent ~ "m" }
+
+    bordered := tui_boxes[id].border != TuiBorder.None
+    c := tui_border_chars(tui_boxes[id].border)
+    side := ""
+    cx := x
+    cy := y
+    frame := ""
+
+    if bordered {
+        side = edge ~ c[5] ~ base
+        cx = x + 1
+        cy = y + 1
+        label := tui_boxes[id].title
+        if id == tui_locked { label ~= " [locked]" }
+        if _len(label) > 0 { label = " " ~ label ~ " " }
+        room := w - 3
+        if tui_width(label) > room { label = tui_fit(label, room) }
+        fill := tui_repeat(c[4], w - 3 - tui_width(label))
+        frame ~= tui_at(x, y) ~ edge ~ c[0] ~ c[4] ~ label ~ fill ~ c[1]
+        corner := c[3]
+        frame ~= tui_at(x, y + h - 1) ~ edge ~ c[2] ~ tui_repeat(c[4], w - 2) ~ corner
+    }
+
+    scroll := tui_boxes[id].scroll
+    total := tui_count(id)
+    is_list := tui_boxes[id].kind == TuiKind.List
+    blank := tui_repeat(" ", v[0])
+
+    for row := 0; row < v[1]; row++ {
+        i := scroll + row
+        text := blank
+        if i < total {
+            if is_list { text = tui_fit(tui_raw[id][i], v[0]) } else { text = tui_wrapped[id][i] }
+        }
+        if is_list and i == tui_boxes[id].sel and i < total {
+            text = CSI ~ "7m" ~ text ~ CSI ~ "27m"
+        }
+        right := side
+        // scrollbar thumb on the right border
+        if bordered and total > v[1] {
+            thumb := scroll * (v[1] - 1) / (total - v[1])
+            if row == thumb { right = edge ~ "█" ~ base }
+        }
+        frame ~= tui_at(x, cy + row) ~ side ~ base ~ text ~ right
+    }
+
+    if tui_boxes[id].kind == TuiKind.Input {
+        line := "> " ~ tui_boxes[id].entry
+        // one column is left free for the cursor
+        shown := tui_fit(tui_tail(line, v[0] - 1), v[0])
+        frame ~= tui_at(x, cy + v[1]) ~ side ~ base ~ shown ~ side
+    }
+
+    return frame ~ CSI ~ "0m"
+}
+
+tui_overlaps := (a, b) {
+    p := tui_geom(a)
+    q := tui_geom(b)
+    return p[0] < q[0] + q[2] and q[0] < p[0] + p[2] and p[1] < q[1] + q[3] and q[1] < p[1] + p[3]
+}
+
+tui_cursor := () {
+    id := tui_focus
+    if !tui_visible(id) { return CSI ~ "?25l" }
+    if tui_boxes[id].kind != TuiKind.Input { return CSI ~ "?25l" }
+    // don't blink through a box that covers this one
+    above := false
+    for other in tui_order {
+        if above and tui_visible(other) and tui_overlaps(id, other) { return CSI ~ "?25l" }
+        if other == id { above = true }
+    }
+    g := tui_geom(id)
+    v := tui_view(id)
+    pad := 0
+    if tui_boxes[id].border != TuiBorder.None { pad = 1 }
+    col := tui_width("> " ~ tui_boxes[id].entry)
+    if col > v[0] - 1 { col = v[0] - 1 }
+    return tui_at(g[0] + pad + col, g[1] + pad + v[1]) ~ CSI ~ "?25h"
+}
+
+// draws whatever changed. does nothing when nothing did
+tui_render := () {
+    frame := ""
+    if tui_dirty_all { frame = CSI ~ "0m" ~ CSI ~ "2J" }
+    painted := []
+
+    for id in tui_order {
+        if !tui_visible(id) { continue }
+        redraw := tui_dirty_all or tui_boxes[id].dirty
+        if !redraw {
+            for under in painted {
+                if tui_overlaps(id, under) {
+                    redraw = true
+                    break
+                }
+            }
+        }
+        if redraw {
+            frame ~= tui_draw_box(id)
+            painted.push(id)
+            tui_boxes[id].dirty = false
+        }
+    }
+
+    tui_dirty_all = false
+    if _len(frame) == 0 { return }
+    // one write, wrapped in synchronized update so supporting terminals don't flicker
+    _write(1, CSI ~ "?2026h" ~ CSI ~ "?25l" ~ frame ~ tui_cursor() ~ CSI ~ "?2026l")
+}

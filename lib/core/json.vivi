@@ -492,7 +492,7 @@ json_encode := (v, pad, level) {
     if v != i32 {
         for k, item in v {
             has_items = true
-            if string(k) != string(idx) {
+            if k != idx and string(k) != string(idx) {
                 is_obj = true
                 break
             }

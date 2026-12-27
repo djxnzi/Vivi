@@ -1,0 +1,134 @@
+//   vivi examples
+//   vivi examples <filter>
+//   vivi examples -w <secs>      sleep between examples instead of prompting
+//   vivi examples -a             skip interactive examples
+//   vivi examples -b <path>      binary specifier, used for testing
+
+#import "core/io"
+#import "core/sys"
+#import "core/strings"
+#import "core/time"
+#import "style/style.vivi"
+
+Example :: {
+    string file: "",
+    string note: "",
+    bool interactive: false,
+    string extra_args: ""
+}
+
+void main :: (argc, argv) {
+    bin := ""
+    filter := ""
+    auto_only := false
+    wait_secs := -1.0
+
+    for i := 1; i < argc; i++ {
+        arg := argv[i]
+        if arg == "-a" {
+            auto_only = true
+        } else if arg == "-w" && i + 1 < argc {
+            i++
+            wait_secs = f64(argv[i])
+        } else if arg == "-b" && i + 1 < argc {
+            i++
+            bin = argv[i]
+        } else {
+            filter = arg
+        }
+    }
+
+    if auto_only && wait_secs < 0 { wait_secs = 2.0 }
+
+    if bin == "" {
+        if file_exists("./build/vivi") {
+            bin = "./build/vivi"
+        } else if file_exists("../build/vivi") {
+            bin = "../build/vivi"
+        } else {
+            bin = "vivi"
+        }
+    }
+
+    dir := file_exists("examples/mandelbrot.vivi") ? "examples" : "."
+
+    all := [
+        Example("mandelbrot.vivi",     "ascii fractal",                           false, ""),
+        Example("jsonpassc.vivi",      "json parser & serializer checks",         false, ""),
+        Example("benchmark.vivi",      "13-workload interpreter benchmark",       false, ""),
+        Example("coroutines.vivi",     "callback scheduler & progress bar (~8s)", false, ""),
+        Example("donut.vivi",          "spinning 3d torus (10s)",                 false, ""),
+        Example("showcase.vivi",       "full language tour",                      false, "-n"),
+        Example("tuile_showcase.vivi", "interactive TUI (select Quit or Ctrl+C)", true,  ""),
+        Example("tetris.vivi",         "playable tetris (press 'q' to quit)",     true,  "")
+    ]
+
+    queue := []
+    skipped := 0
+    for i := 0; i < all.len(); i++ {
+        ex := all[i]
+        if filter != "" && !contains(to_lower(ex.file), to_lower(filter)) { continue }
+        if !file_exists("{dir}/{ex.file}") { skipped++; continue }
+        if auto_only && ex.interactive { skipped++; continue }
+        queue.push(ex)
+    }
+
+    ui_banner("examples runner")
+    ui_kv("binary", bin, 12)
+    ui_kv("queued", queue.len(), 12)
+    if filter != "" { ui_kv("filter", filter, 12) }
+    if wait_secs >= 0 { ui_kv("wait", "{wait_secs}s between scripts", 12) }
+
+    passed := 0
+    failed := 0
+    t_all := clock(.MONOTONIC)
+
+    for idx := 0; idx < queue.len(); idx++ {
+        ex := queue[idx]
+        path := "{dir}/{ex.file}"
+
+        ui_section("[{idx + 1}/{queue.len()}] {ex.file}")
+        ui_line(ui_dim(ex.note))
+        println("")
+
+        cmd := ex.extra_args != "" ? "{bin} {path} {ex.extra_args}" : "{bin} {path}"
+        t0 := clock(.MONOTONIC)
+        rc := run(cmd)
+        ms := i32((clock(.MONOTONIC) - t0) * 1000)
+
+        if rc == 130 || rc == 131 || rc == 143 {
+            println("")
+            ui_warn_line("interrupted", "halting examples runner")
+            exit(rc)
+        }
+
+        println("")
+        if rc == 0 {
+            passed++
+            ui_ok_line(ex.file, "finished ({ms} ms)")
+        } else {
+            failed++
+            ui_err_line(ex.file, "exit {rc} ({ms} ms)")
+        }
+
+        if idx + 1 < queue.len() {
+            next := queue[idx + 1]
+            if wait_secs >= 0 {
+                ui_line(ui_dim("next: {next.file} in {wait_secs}s..."))
+                sleep(wait_secs)
+            } else {
+                ans := input("  " ~ ui_acc("›") ~ " " ~ ui_dim("enter for {next.file} (q to quit): "))
+                if ans == null || to_lower(trim(ans)) == "q" {
+                    if ans == null { println("") }
+                    ui_warn_line("stopped", "halted before {next.file}")
+                    break
+                }
+            }
+        }
+    }
+
+    total_ms := i32((clock(.MONOTONIC) - t_all) * 1000)
+    ui_summary(passed, failed, skipped, "{total_ms} ms")
+
+    if failed > 0 { exit(1) }
+}

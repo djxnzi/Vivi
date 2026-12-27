@@ -26,6 +26,9 @@ struct LoopFrame {
 };
 
 static Env* env_new(Env *parent);
+static void env_init_stack(Env *env, EnvEntry *inline_entries, int inline_cap, Env *parent);
+static Env* env_promote_stack(Env *src);
+static void env_grow_entries(Env *env);
 static EnvEntry* env_find_local(Env *env, const char *name, int len);
 static EnvEntry* env_find(Env *env, const char *name, int len);
 static Value value_copy(Value v, bool own = true);
