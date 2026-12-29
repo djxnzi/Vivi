@@ -1,7 +1,7 @@
 #scope local {
     #import "core/io"
     #import "core/strings"
-    #import "core/sys" as sys
+    #import "core/sys"
 }
 
 // border styles
@@ -174,14 +174,14 @@ tui_drag_dy := 0
 tui_poll_mem := _mmap(16)
 
 tui_read_size := () {
-    sz := sys.term_size()
+    sz := term_size()
     TUI_W = sz[0]
     TUI_H = sz[1]
 }
 
 tui_init := () {
-    sys.tty_raw()
-    sys.sigwinch_init()
+    tty_raw()
+    sigwinch_init()
     // alt screen, mouse press + drag, sgr mouse coords, bracketed paste
     print(CSI ~ "?1049h" ~ CSI ~ "?1000h" ~ CSI ~ "?1002h" ~ CSI ~ "?1006h" ~ CSI ~ "?2004h")
     tui_read_size()
@@ -190,8 +190,8 @@ tui_init := () {
 
 tui_shutdown := () {
     print(CSI ~ "?2004l" ~ CSI ~ "?1006l" ~ CSI ~ "?1002l" ~ CSI ~ "?1000l" ~ CSI ~ "?1049l" ~ CSI ~ "?25h")
-    sys.sigwinch_close()
-    sys.tty_restore()
+    sigwinch_close()
+    tty_restore()
 }
 
 // type: "none", "key", "submit", "select", "drag", "resize"
@@ -497,7 +497,7 @@ tui_on_resize := () {
 // renders if needed, then waits up to ms for the next event
 tui_poll := (ms) {
     while true {
-        if sys.sigwinch_poll() {
+        if sigwinch_poll() {
             tui_on_resize()
             tui_render()
             return tui_event("resize", 0 - 1, "")
