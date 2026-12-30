@@ -18,6 +18,12 @@
         SYS_SYMLINK: 88,
         SYS_READLINK: 89,
         SYS_SIGNALFD4: 289,
+        SYS_SOCKET: 41,
+        SYS_CONNECT: 42,
+
+        AF_UNIX: 1,
+        SOCK_STREAM: 1,
+        SOCK_CLOEXEC: 524288,
 
         TCGETS: 21505,
         TCSETS: 21506,
@@ -52,8 +58,8 @@
 
     run := (cmd) { return _run(cmd) }
 
-    i32 exec := (n, a:=0, b:=0, c:=0, d:=0, e:=0, f:=0) {
-        _exec(n, a, b, c, d, e, f)
+        i32 exec := (n, a:=0, b:=0, c:=0, d:=0, e:=0, f:=0) {
+        return _exec(n, a, b, c, d, e, f)
     }
 
     capture := (cmd) {
@@ -239,3 +245,39 @@
         _sigfd = -1
     }
 }
+
+// sockets and unix things, this is NOT networking thats what unix_connect is for
+    
+    socket := (domain, type, protocol := 0) {
+        return _exec(.SYS_SOCKET, domain, type, protocol, 0, 0, 0)
+    }
+
+    connect := (fd, addr, size) {
+        return _exec(.SYS_CONNECT, fd, addr, size, 0, 0, 0)
+    }
+
+    // returns a connected fd, or -1
+    unix_connect := (path) {
+        n := _len(path)
+        if n == 0 or n > 107 { return -1 }    // must fit plus a zero at the end :p
+
+        addr := malloc(110)                   // sockaddr_un
+        if addr == null { return -1 }
+        for i := 0; i < 110; i++ { _poke(addr + i, u8(0)) }
+        _poke(addr, u8(.AF_UNIX))
+        for i := 0; i < n; i++ { _poke(addr + 2 + i, u8(_get(path, i))) }
+
+        fd := socket(.AF_UNIX, .SOCK_STREAM | .SOCK_CLOEXEC)
+        if fd < 0 {
+            free(addr)
+            return -1
+        }
+
+        r := connect(fd, addr, 110)
+        free(addr)
+        if r < 0 {
+            _close(fd)
+            return -1
+        }
+        return fd
+    }
